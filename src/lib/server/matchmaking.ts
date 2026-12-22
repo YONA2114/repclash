@@ -1,9 +1,9 @@
 import { BOT_ROSTER, CATEGORIES, getInitials, MODES } from "@/lib/catalog";
 import { quantizeCompactPose, synthesizePose } from "@/lib/pose/math";
 import {
+  findMatchingOpenRoom,
   getRoom,
   getStorageBackend,
-  popMatchingQueueCode,
   pushQueueCode,
   removeQueueCode,
   saveRoom,
@@ -26,6 +26,27 @@ export function generateRoomCode(): string {
     code += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
   }
   return code;
+}
+
+export function normalizeCategoryPool(
+  categories?: CategoryId[],
+  fallback?: CategoryId
+): CategoryId[] {
+  const valid = (categories ?? []).filter((c): c is CategoryId =>
+    Boolean(c && CATEGORIES[c])
+  );
+  const unique = Array.from(new Set(valid));
+  if (unique.length > 0) return unique;
+  if (fallback && CATEGORIES[fallback]) return [fallback];
+  return ["squats"];
+}
+
+function pickRandomCategory(pool: CategoryId[]): CategoryId {
+  return pool[Math.floor(Math.random() * pool.length)] ?? "squats";
+}
+
+function queueBucketKey(mode: BattleModeId, maxPlayers: number): string {
+  return `${mode}:${maxPlayers}`;
 }
 
 export interface PlayerJoinInput {
@@ -51,7 +72,7 @@ export function createPlayerState(
     avatarColor: input.avatarColor || "#C8FF00",
     avatarInitials: getInitials(safeName),
     title: (input.title || "Arena Challenger").slice(0, 28),
-    elo: Math.max(400, Math.min(3500, Math.round(input.elo ?? 1120))),
+    elo: Math.max(400, Math.min(4000, Math.round(input.elo ?? 1000))),
     level: Math.max(1, Math.min(200, Math.round(input.level ?? 1))),
     source: input.source === "camera" ? "camera" : "demo",
     isBot: false,
@@ -78,10 +99,15 @@ export function createPlayerState(
 
 export function createBotPlayer(
   category: CategoryId,
-  difficulty: BotDifficulty = "athlete"
+  difficulty: BotDifficulty = "athlete",
+  takenNames: Set<string> = new Set()
 ): MatchPlayerState {
   const spec = BOT_ROSTER[difficulty] ?? BOT_ROSTER.athlete;
-  const name = spec.names[Math.floor(Math.random() * spec.names.length)];
+  const available = spec.names.filter((n) => !takenNames.has(n));
+  const name =
+    available.length > 0
+      ? available[Math.floor(Math.random() * available.length)]
+      : `${spec.names[0]} #${takenNames.size + 1}`;
   const elo =
     spec.eloRange[0] +
     Math.round(Math.random() * (spec.eloRange[1] - spec.eloRange[0]));
@@ -125,39 +151,69 @@ function getBotDifficultyFromId(playerId: string): BotDifficulty {
 }
 
 function startCountdown(room: MatchRoom, now: number): void {
+  const pool = normalizeCategoryPool(room.exercisePool, room.category);
+  const chosen =
+    pool.length > 1 ? pickRandomCategory(pool) : pool[0];
+  room.category = chosen;
+  room.selectedFromPool = room.selectedFromPool || pool.length > 1;
+  room.targetReps = room.mode === "race" ? CATEGORIES[chosen].raceTarget : null;
   room.status = "countdown";
+  room.autoStartAt = null;
   room.startedAt = now + 4000;
   room.endsAt = room.durationSec ? room.startedAt + room.durationSec * 1000 : null;
   for (const p of room.players) {
+    p.currentExercise =
+      chosen === "situps" ? "situp" : chosen === "pushups" ? "pushup" : "squat";
     p.lastRepAt = room.startedAt;
   }
 }
 
 export function advanceRoomState(room: MatchRoom, now = Date.now()): MatchRoom {
-  if (room.status === "waiting" && room.players.length >= 2) {
-    startCountdown(room, now);
+  const maxP = Math.max(2, Math.min(4, room.maxPlayers || 2));
+  room.maxPlayers = maxP;
+
+  if (room.status === "waiting") {
+    if (room.players.length >= maxP) {
+      startCountdown(room, now);
+    } else if (
+      room.autoStartAt &&
+      now >= room.autoStartAt &&
+      room.players.length >= 2
+    ) {
+      startCountdown(room, now);
+    }
   }
 
   if (room.status === "countdown" && room.startedAt && now >= room.startedAt) {
     room.status = "active";
   }
 
-  // Allow forfeiting during either countdown or active battle
+  // Handle forfeits in countdown or active (2P ends immediately; 3-4P eliminates until <= 1 remains)
   if (room.status === "countdown" || room.status === "active") {
-    const forfeited = room.players.find((p) => p.forfeited);
-    if (forfeited) {
-      const other = room.players.find((p) => p.playerId !== forfeited.playerId);
-      finishRoom(room, other?.playerId ?? null, "Opponent forfeited", now);
-      return room;
+    const activeSurvivors = room.players.filter((p) => !p.forfeited && !p.failedEndurance);
+    if (room.players.length >= 2 && room.players.some((p) => p.forfeited)) {
+      if (activeSurvivors.length === 1) {
+        finishRoom(
+          room,
+          activeSurvivors[0].playerId,
+          room.players.length === 2 ? "Opponent forfeited" : "Last athlete standing",
+          now
+        );
+        return room;
+      }
+      if (activeSurvivors.length === 0) {
+        finishRoom(room, null, "Tie match — all forfeited", now, []);
+        return room;
+      }
     }
   }
 
   if (room.status === "active" && room.startedAt) {
     const elapsedSec = Math.max(0, (now - room.startedAt) / 1000);
 
-    // Deterministic progression for AI challenger if present
+    // Deterministic progression for AI challengers
     for (const p of room.players) {
-      if (!p.isBot) continue;
+      if (!p.isBot || p.forfeited || p.failedEndurance) continue;
       const diff = getBotDifficultyFromId(p.playerId);
       const spec = BOT_ROSTER[diff];
       const baseSec =
@@ -167,8 +223,7 @@ export function advanceRoomState(room: MatchRoom, now = Date.now()): MatchRoom {
             ? (spec.pushupSecPerRep[0] + spec.pushupSecPerRep[1]) / 2
             : (spec.squatSecPerRep[0] + spec.squatSecPerRep[1]) / 2;
 
-      // Slight organic tempo curve using deterministic sine ripple
-      const seedShift = (p.elo % 17) * 0.13;
+      const seedShift = (p.elo % 17) * 0.13 + p.name.length * 0.21;
       const effectiveInterval = baseSec * (1 + Math.sin(elapsedSec * 0.18 + seedShift) * 0.08);
       const totalRepsFloat = elapsedSec / effectiveInterval;
       const completedReps = Math.floor(totalRepsFloat);
@@ -196,7 +251,6 @@ export function advanceRoomState(room: MatchRoom, now = Date.now()): MatchRoom {
         pushups = fullCycles * block + Math.max(0, rem - block * 2);
         currentEx = rem < block ? "squat" : rem < block * 2 ? "situp" : "pushup";
       } else {
-        // freeform alternates every 5 reps across squat -> situp -> pushup
         const fullCycles = Math.floor(completedReps / 15);
         const rem = completedReps % 15;
         squats = fullCycles * 5 + Math.min(rem, 5);
@@ -212,7 +266,6 @@ export function advanceRoomState(room: MatchRoom, now = Date.now()): MatchRoom {
         (perfectReps * 125 + goodReps * 100) * (1 + Math.min(0.45, Math.floor(combo / 4) * 0.1))
       );
 
-      // Smooth sinusoidal motion depth 0 -> 1 -> 0 for live opponent skeleton mirror
       const depthWave = Math.pow(Math.sin(frac * Math.PI), 1.35);
       p.squats = squats;
       p.situps = situps;
@@ -231,65 +284,76 @@ export function advanceRoomState(room: MatchRoom, now = Date.now()): MatchRoom {
       if (completedReps > 0) p.lastRepAt = now - Math.round(frac * effectiveInterval * 1000);
     }
 
-    // Check endurance elimination
+    // Endurance elimination (multi-player safe)
     if (room.mode === "endurance") {
-      const failedPlayers = room.players.filter((p) => p.failedEndurance);
-      if (failedPlayers.length >= 2) {
-        finishRoom(room, null, "Tie match — both missed pace clock", now);
-        return room;
-      }
-      if (failedPlayers.length === 1) {
-        const failed = failedPlayers[0];
-        const other = room.players.find((p) => p.playerId !== failed.playerId);
-        finishRoom(room, other?.playerId ?? null, "Outlasted opponent pace", now);
-        return room;
-      }
-      // Also cap bots from failing forever: rookie drops at ~70s, athlete at ~115s, apex at ~175s
       for (const p of room.players) {
-        if (!p.isBot) continue;
+        if (!p.isBot || p.failedEndurance) continue;
         const diff = getBotDifficultyFromId(p.playerId);
         const cap = diff === "rookie" ? 72 : diff === "athlete" ? 118 : 175;
         if (elapsedSec >= cap) {
           p.failedEndurance = true;
-          const other = room.players.find((o) => o.playerId !== p.playerId);
-          finishRoom(room, other?.playerId ?? null, "Opponent missed pace clock", now);
-          return room;
         }
       }
+      const survivors = room.players.filter((p) => !p.failedEndurance && !p.forfeited);
+      if (room.players.length >= 2 && survivors.length === 0) {
+        finishRoom(room, null, "Tie match — all missed pace clock", now, []);
+        return room;
+      }
+      if (room.players.length >= 2 && survivors.length === 1) {
+        finishRoom(room, survivors[0].playerId, "Outlasted opponent pace", now);
+        return room;
+      }
     }
 
-    // Check target race completion
+    // Target race completion
     if (room.mode === "race" && room.targetReps) {
       const hitters = room.players
-        .filter((p) => p.totalReps >= (room.targetReps ?? 999))
+        .filter((p) => !p.forfeited && p.totalReps >= (room.targetReps ?? 999))
         .sort((a, b) => b.totalReps - a.totalReps || b.score - a.score);
-      if (
-        hitters.length >= 2 &&
-        hitters[0].totalReps === hitters[1].totalReps &&
-        hitters[0].score === hitters[1].score
-      ) {
-        finishRoom(room, null, `Tie match — both hit ${room.targetReps} reps`, now);
-        return room;
-      }
-      if (hitters[0]) {
-        finishRoom(room, hitters[0].playerId, `Reached ${room.targetReps} reps first`, now);
+      if (hitters.length > 0) {
+        const top = hitters[0];
+        const tied = hitters.filter(
+          (p) => p.totalReps === top.totalReps && p.score === top.score
+        );
+        if (tied.length >= 2) {
+          finishRoom(
+            room,
+            null,
+            `Tie match — ${tied.length} athletes hit ${room.targetReps} reps`,
+            now,
+            tied.map((p) => p.playerId)
+          );
+        } else {
+          finishRoom(room, top.playerId, `Reached ${room.targetReps} reps first`, now);
+        }
         return room;
       }
     }
 
-    // Check timed battle end
+    // Timed battle end
     if (room.endsAt && now >= room.endsAt) {
-      const sorted = [...room.players].sort(
+      const contenders = room.players.filter((p) => !p.forfeited);
+      const sorted = [...(contenders.length ? contenders : room.players)].sort(
         (a, b) => b.score - a.score || b.totalReps - a.totalReps
       );
-      if (
-        sorted.length >= 2 &&
-        sorted[0].score === sorted[1].score &&
-        sorted[0].totalReps === sorted[1].totalReps
-      ) {
-        finishRoom(room, null, "Tie match — equal score", now);
+      if (sorted.length === 0) {
+        finishRoom(room, null, "Tie match — no scores", now, []);
       } else {
-        finishRoom(room, sorted[0]?.playerId ?? null, "Time expired", now);
+        const top = sorted[0];
+        const tied = sorted.filter(
+          (p) => p.score === top.score && p.totalReps === top.totalReps
+        );
+        if (tied.length >= 2) {
+          finishRoom(
+            room,
+            null,
+            `Tie match — equal score`,
+            now,
+            tied.map((p) => p.playerId)
+          );
+        } else {
+          finishRoom(room, top.playerId, "Time expired", now);
+        }
       }
     }
   }
@@ -301,102 +365,154 @@ export function finishRoom(
   room: MatchRoom,
   winnerId: string | null,
   reason: string,
-  now = Date.now()
+  now = Date.now(),
+  winnerIds?: string[]
 ): void {
   if (room.status === "finished") return;
   room.status = "finished";
   room.finishedAt = now;
   room.winnerId = winnerId;
+  room.winnerIds = winnerIds ?? (winnerId ? [winnerId] : []);
   room.winReason = reason;
 }
 
 export async function createOrJoinQueue(
-  category: CategoryId,
+  categories: CategoryId[],
   mode: BattleModeId,
+  maxPlayers: number,
   player: PlayerJoinInput
 ): Promise<{ room: MatchRoom; matched: boolean }> {
-  const queueKey = `${category}:${mode}`;
-  const matchedCode = await popMatchingQueueCode(queueKey, player.playerId);
+  const pool = normalizeCategoryPool(categories);
+  const clampedMax = maxPlayers >= 3 ? 4 : 2;
+  const bucket = queueBucketKey(mode, clampedMax);
+  const match = await findMatchingOpenRoom(bucket, pool, player.playerId);
 
-  if (matchedCode) {
-    const existing = await getRoom(matchedCode);
-    if (existing && existing.status === "waiting" && existing.players.length === 1) {
-      existing.players.push(createPlayerState(player, category));
-      advanceRoomState(existing, Date.now());
-      await saveRoom(existing);
-      return { room: existing, matched: true };
+  if (match) {
+    const existing = match.room;
+    const prevPoolLen = (existing.exercisePool ?? [existing.category]).length;
+    existing.exercisePool = match.overlap;
+    existing.category = pickRandomCategory(match.overlap);
+    existing.selectedFromPool = prevPoolLen > 1 || pool.length > 1;
+    existing.players.push(createPlayerState(player, existing.category));
+
+    const now = Date.now();
+    if (existing.players.length >= existing.maxPlayers) {
+      await removeQueueCode(bucket, existing.code);
+      startCountdown(existing, now);
+    } else if (existing.maxPlayers > 2 && existing.players.length >= 2 && !existing.autoStartAt) {
+      existing.autoStartAt = now + 15_000;
     }
+
+    advanceRoomState(existing, now);
+    await saveRoom(existing);
+    return { room: existing, matched: true };
   }
 
   const code = generateRoomCode();
-  const catMeta = CATEGORIES[category];
+  const initialCategory = pickRandomCategory(pool);
   const modeMeta = MODES[mode];
   const room: MatchRoom = {
     code,
-    category,
+    category: initialCategory,
+    exercisePool: pool,
+    selectedFromPool: pool.length > 1,
     mode,
     isPrivate: false,
-    targetReps: mode === "race" ? catMeta.raceTarget : null,
+    hostId: player.playerId.slice(0, 48),
+    maxPlayers: clampedMax,
+    targetReps: mode === "race" ? CATEGORIES[initialCategory].raceTarget : null,
     durationSec: modeMeta.durationSec,
     status: "waiting",
     createdAt: Date.now(),
+    autoStartAt: null,
     startedAt: null,
     endsAt: null,
     finishedAt: null,
     winnerId: null,
+    winnerIds: [],
     winReason: null,
-    players: [createPlayerState(player, category)],
+    players: [createPlayerState(player, initialCategory)],
     storageBackend: getStorageBackend(),
   };
   await saveRoom(room);
-  await pushQueueCode(queueKey, code);
+  await pushQueueCode(bucket, code);
   return { room, matched: false };
 }
 
 export async function createPrivateRoom(
-  category: CategoryId,
+  categories: CategoryId[],
   mode: BattleModeId,
+  maxPlayers: number,
   player: PlayerJoinInput
 ): Promise<MatchRoom> {
+  const pool = normalizeCategoryPool(categories);
+  const initialCategory = pickRandomCategory(pool);
   const effectiveMode: BattleModeId = mode === "private" ? "blitz" : mode;
-  const code = generateRoomCode();
-  const catMeta = CATEGORIES[category];
+  const clampedMax = Math.max(2, Math.min(4, Math.round(maxPlayers || 4)));
   const modeMeta = MODES[effectiveMode];
   const room: MatchRoom = {
-    code,
-    category,
+    code: generateRoomCode(),
+    category: initialCategory,
+    exercisePool: pool,
+    selectedFromPool: pool.length > 1,
     mode: effectiveMode,
     isPrivate: true,
-    targetReps: effectiveMode === "race" ? catMeta.raceTarget : null,
-    durationSec: modeMeta.durationSec ?? 60,
+    hostId: player.playerId.slice(0, 48),
+    maxPlayers: clampedMax,
+    targetReps: effectiveMode === "race" ? CATEGORIES[initialCategory].raceTarget : null,
+    durationSec: effectiveMode === "blitz" || effectiveMode === "ranked" ? modeMeta.durationSec ?? 60 : modeMeta.durationSec,
     status: "waiting",
     createdAt: Date.now(),
+    autoStartAt: null,
     startedAt: null,
     endsAt: null,
     finishedAt: null,
     winnerId: null,
+    winnerIds: [],
     winReason: null,
-    players: [createPlayerState(player, category)],
+    players: [createPlayerState(player, initialCategory)],
     storageBackend: getStorageBackend(),
   };
   await saveRoom(room);
   return room;
 }
 
+export async function startWaitingRoom(code: string): Promise<MatchRoom | null> {
+  const room = await getRoom(code);
+  if (!room) return null;
+  if (room.status === "waiting" && room.players.length >= 2) {
+    await removeQueueCode(queueBucketKey(room.mode, room.maxPlayers || 2), room.code);
+    startCountdown(room, Date.now());
+    await saveRoom(room);
+  }
+  return room;
+}
+
 export async function attachBotOpponent(
   code: string,
-  difficulty: BotDifficulty = "athlete"
+  difficulty: BotDifficulty = "athlete",
+  fillAll = true
 ): Promise<MatchRoom | null> {
   const room = await getRoom(code);
   if (!room) return null;
-  if (room.players.length >= 2) {
+  const maxP = Math.max(2, Math.min(4, room.maxPlayers || 2));
+  if (room.status !== "waiting") {
     advanceRoomState(room);
     await saveRoom(room);
     return room;
   }
-  await removeQueueCode(`${room.category}:${room.mode}`, room.code);
-  room.players.push(createBotPlayer(room.category, difficulty));
-  advanceRoomState(room, Date.now());
+
+  await removeQueueCode(queueBucketKey(room.mode, maxP), room.code);
+  const taken = new Set(room.players.map((p) => p.name));
+  const slots = fillAll ? maxP - room.players.length : Math.min(1, maxP - room.players.length);
+  for (let i = 0; i < slots; i++) {
+    const bot = createBotPlayer(room.category, difficulty, taken);
+    taken.add(bot.name);
+    room.players.push(bot);
+  }
+  if (room.players.length >= 2) {
+    startCountdown(room, Date.now());
+  }
   await saveRoom(room);
   return room;
 }
@@ -404,5 +520,5 @@ export async function attachBotOpponent(
 export async function cancelQueueRoom(code: string): Promise<void> {
   const room = await getRoom(code);
   if (!room) return;
-  await removeQueueCode(`${room.category}:${room.mode}`, room.code);
+  await removeQueueCode(queueBucketKey(room.mode, room.maxPlayers || 2), room.code);
 }

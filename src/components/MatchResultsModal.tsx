@@ -40,6 +40,15 @@ interface MatchResultsModalProps {
   leveledUp: boolean;
   newLevel: number;
   unlockedBadges: string[];
+  standings?: {
+    playerId: string;
+    name: string;
+    score: number;
+    reps: number;
+    isMe: boolean;
+    isBot: boolean;
+    eliminated?: boolean;
+  }[];
   onRematch: () => void;
   onNewLobby: () => void;
 }
@@ -67,6 +76,7 @@ export function MatchResultsModal({
   leveledUp,
   newLevel,
   unlockedBadges,
+  standings,
   onRematch,
   onNewLobby,
 }: MatchResultsModalProps) {
@@ -133,41 +143,89 @@ export function MatchResultsModal({
           <p className="mt-2 text-sm text-zinc-300">{subMessage}</p>
         </div>
 
-        {/* Score vs Score */}
-        <div className="mt-6 grid grid-cols-3 items-center rounded-2xl border border-white/[0.08] bg-[#09090B] px-4 py-4 text-center">
-          <div>
-            <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
-              You
+        {/* Score vs Score (or Full 3-4 Player Podium) */}
+        {standings && standings.length >= 3 ? (
+          <div className="mt-5 space-y-1.5 rounded-2xl border border-white/[0.08] bg-[#09090B] p-3">
+            <div className="px-1 pb-1 text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+              Final Standings ({standings.length} Athletes)
             </div>
-            <div
-              className="font-display text-4xl font-extrabold tabular-nums"
-              style={{
-                color:
-                  result === "DRAW"
-                    ? "#00D8FF"
-                    : result === "LOSS"
-                      ? "#e4e4e7"
-                      : "#C8FF00",
-              }}
-            >
-              {myScore.toLocaleString()}
+            {standings.map((row, idx) => (
+              <div
+                key={row.playerId}
+                className={`flex items-center justify-between rounded-xl px-3 py-2 text-xs font-mono ${
+                  row.isMe
+                    ? "border border-[#C8FF00]/40 bg-[#C8FF00]/10 text-white"
+                    : "bg-white/[0.03] text-zinc-300"
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`w-6 font-bold ${
+                      idx === 0
+                        ? "text-[#FACC15]"
+                        : idx === 1
+                          ? "text-zinc-200"
+                          : idx === 2
+                            ? "text-[#CD7F32]"
+                            : "text-zinc-500"
+                    }`}
+                  >
+                    #{idx + 1}
+                  </span>
+                  <span className="truncate font-sans font-semibold">
+                    {row.name} {row.isMe ? "(You)" : ""}
+                  </span>
+                  {row.eliminated && (
+                    <span className="rounded bg-[#FF5A36]/20 px-1.5 py-0.5 text-[9px] text-[#FF5A36]">
+                      OUT
+                    </span>
+                  )}
+                </div>
+                <div className="shrink-0 tabular-nums font-bold">
+                  {row.score.toLocaleString()}{" "}
+                  <span className="text-[10px] font-normal text-zinc-500">
+                    ({row.reps})
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="mt-6 grid grid-cols-3 items-center rounded-2xl border border-white/[0.08] bg-[#09090B] px-4 py-4 text-center">
+            <div>
+              <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                You
+              </div>
+              <div
+                className="font-display text-4xl font-extrabold tabular-nums"
+                style={{
+                  color:
+                    result === "DRAW"
+                      ? "#00D8FF"
+                      : result === "LOSS"
+                        ? "#e4e4e7"
+                        : "#C8FF00",
+                }}
+              >
+                {myScore.toLocaleString()}
+              </div>
+            </div>
+            <div className="font-display text-xl font-bold text-zinc-600">
+              {result === "DRAW" ? "=" : "VS"}
+            </div>
+            <div>
+              <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 truncate">
+                {opponentName}
+              </div>
+              <div
+                className="font-display text-4xl font-extrabold tabular-nums"
+                style={{ color: result === "DRAW" ? "#00D8FF" : "#FF5A36" }}
+              >
+                {opponentScore.toLocaleString()}
+              </div>
             </div>
           </div>
-          <div className="font-display text-xl font-bold text-zinc-600">
-            {result === "DRAW" ? "=" : "VS"}
-          </div>
-          <div>
-            <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 truncate">
-              {opponentName}
-            </div>
-            <div
-              className="font-display text-4xl font-extrabold tabular-nums"
-              style={{ color: result === "DRAW" ? "#00D8FF" : "#FF5A36" }}
-            >
-              {opponentScore.toLocaleString()}
-            </div>
-          </div>
-        </div>
+        )}
 
         {/* Telemetry Breakdown */}
         <div className="mt-4 grid grid-cols-5 gap-1.5 text-center">

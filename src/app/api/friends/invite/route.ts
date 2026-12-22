@@ -1,0 +1,97 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createClient, isServerSupabaseConfigured } from "@/lib/supabase/server";
+
+export async function POST(req: NextRequest) {
+  if (!isServerSupabaseConfigured()) {
+    return NextResponse.json({ error: "Auth not configured" }, { status: 503 });
+  }
+  const supabase = await createClient();
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const userId = claimsData?.claims?.sub;
+  if (!userId) {
+    return NextResponse.json({ error: "Sign in with Google to invite friends." }, { status: 401 });
+  }
+
+  try {
+    const body = (await req.json()) as {
+      roomCode?: string;
+      toUserId?: string;
+      categoryLabel?: string;
+      mode?: string;
+      maxPlayers?: number;
+    };
+    if (!body.roomCode || !body.toUserId) {
+      return NextResponse.json({ error: "Missing roomCode or toUserId" }, { status: 400 });
+    }
+    if (body.toUserId === userId) {
+      return NextResponse.json({ error: "Cannot invite yourself" }, { status: 400 });
+    }
+
+    // Verify they are accepted friends
+    const { data: rel } = await supabase
+      .from("friendships")
+      .select("id")
+      .eq("status", "accepted")
+      .or(
+        `and(requester_id.eq.${userId},addressee_id.eq.${body.toUserId}),and(requester_id.eq.${body.toUserId},addressee_id.eq.${userId})`
+      )
+      .maybeSingle();
+
+    if (!rel) {
+      return NextResponse.json({ error: "You can only invite accepted friends." }, { status: 403 });
+    }
+
+    const { error } = await supabase.from("room_invites").insert({
+      room_code: body.roomCode.trim().toUpperCase().slice(0, 8),
+      from_user_id: userId,
+      to_user_id: body.toUserId,
+      category_label: (body.categoryLabel || "Random Pool").slice(0, 48),
+      mode: (body.mode || "blitz").slice(0, 20),
+      max_players: Math.max(2, Math.min(4, Math.round(body.maxPlayers ?? 4))),
+      status: "pending",
+      expires_at: new Date(Date.now() + 20 * 60_000).toISOString(),
+    });
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true });
+  } catch {
+    return NextResponse.json({ error: "Failed to send invite" }, { status: 500 });
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  if (!isServerSupabaseConfigured()) {
+    return NextResponse.json({ error: "Auth not configured" }, { status: 503 });
+  }
+  const supabase = await createClient();
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const userId = claimsData?.claims?.sub;
+  if (!userId) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const body = (await req.json()) as {
+      inviteId?: string;
+      action?: "accept" | "dismiss";
+    };
+    if (!body.inviteId || (body.action !== "accept" && body.action !== "dismiss")) {
+      return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+    }
+    const status = body.action === "accept" ? "accepted" : "dismissed";
+    const { error } = await supabase
+      .from("room_invites")
+      .update({ status })
+      .eq("id", body.inviteId)
+      .eq("to_user_id", userId);
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true });
+  } catch {
+    return NextResponse.json({ error: "Failed to update invite" }, { status: 500 });
+  }
+}

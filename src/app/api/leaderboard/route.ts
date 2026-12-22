@@ -18,7 +18,7 @@ export async function GET() {
     const { data, error } = await supabase
       .from("leaderboard_entries")
       .select(
-        "user_id, name, avatar_color, avatar_url, title, elo, wins, matches, total_squats, total_situps, total_pushups, total_reps, verified_camera, updated_at"
+        "user_id, name, friend_code, avatar_color, avatar_url, title, elo, wins, matches, total_squats, total_situps, total_pushups, total_reps, verified_camera, updated_at"
       )
       .order("elo", { ascending: false })
       .order("total_reps", { ascending: false })
@@ -32,6 +32,7 @@ export async function GET() {
     const entries: LeaderboardEntry[] = (data ?? []).map((row, index) => ({
       playerId: row.user_id,
       name: row.name,
+      friendCode: row.friend_code ?? undefined,
       avatarColor: row.avatar_color,
       avatarUrl: row.avatar_url,
       title: row.title,

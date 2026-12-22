@@ -12,6 +12,7 @@ import {
   Swords,
   Target,
   Trophy,
+  Users,
   Volume2,
   VolumeX,
   Zap,
@@ -25,6 +26,7 @@ const NAV_ITEMS = [
   { href: "/arena", label: "Arena", icon: Swords },
   { href: "/train", label: "Train", icon: Activity },
   { href: "/challenges", label: "Daily", icon: Target },
+  { href: "/friends", label: "Friends", icon: Users },
   { href: "/leaderboard", label: "Ranks", icon: Trophy },
   { href: "/vault", label: "Vault", icon: Award },
 ];
@@ -65,7 +67,7 @@ export function Navbar() {
               const active =
                 href === "/"
                   ? pathname === "/"
-                  : pathname.startsWith(href);
+                  : Boolean(pathname?.startsWith(href));
               return (
                 <Link
                   key={href}
@@ -161,19 +163,19 @@ export function Navbar() {
       </header>
 
       {/* Mobile bottom navigation */}
-      <nav className="fixed bottom-0 inset-x-0 z-40 flex md:hidden items-center justify-around border-t border-white/[0.08] bg-[#09090B]/95 px-1.5 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] backdrop-blur-xl">
+      <nav className="fixed bottom-0 inset-x-0 z-40 flex md:hidden items-center justify-around border-t border-white/[0.08] bg-[#09090B]/95 px-1 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] backdrop-blur-xl">
         {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
           const active =
-            href === "/" ? pathname === "/" : pathname.startsWith(href);
+            href === "/" ? pathname === "/" : Boolean(pathname?.startsWith(href));
           return (
             <Link
               key={href}
               href={href}
-              className={`flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-[10px] font-medium transition ${
+              className={`flex flex-col items-center gap-0.5 rounded-xl px-1.5 py-1 text-[9px] font-medium transition ${
                 active ? "text-[#C8FF00]" : "text-zinc-400"
               }`}
             >
-              <Icon className="h-4.5 w-4.5" />
+              <Icon className="h-4 w-4" />
               {label}
             </Link>
           );

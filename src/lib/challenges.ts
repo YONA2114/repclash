@@ -112,10 +112,16 @@ export function getDailyChallenges(dateKey = getTodayKey()): ChallengeDefinition
   const indices = new Set<number>();
   // Guarantee squat, sit-up, or push-up variety every day
   indices.add(seed % 3);
-  let cursor = seed;
-  while (indices.size < 4) {
-    cursor = Math.imul(cursor ^ 0x9e3779b9, 1664525) + 1013904223;
-    indices.add(Math.abs(cursor) % DAILY_POOL.length);
+  let cursor = seed >>> 0;
+  let attempts = 0;
+  while (indices.size < 4 && attempts < 64) {
+    cursor = (Math.imul(cursor ^ 0x9e3779b9, 1664525) + 1013904223) >>> 0;
+    indices.add(cursor % DAILY_POOL.length);
+    attempts += 1;
+  }
+  // Bounded fallback ensures termination on every possible date seed
+  for (let i = 0; i < DAILY_POOL.length && indices.size < 4; i++) {
+    indices.add((seed + i) % DAILY_POOL.length);
   }
   const picks = Array.from(indices).map((idx, i) => ({
     ...DAILY_POOL[idx],

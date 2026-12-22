@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ARENA_TITLES, computeLevelFromXp } from "@/lib/catalog";
+import { ARENA_TITLES, computeLevelFromXp, getFriendCode } from "@/lib/catalog";
 import { getTodayKey, getWeekKey } from "@/lib/challenges";
 import { createClient, isServerSupabaseConfigured } from "@/lib/supabase/server";
 import type { MatchHistoryEntry, PlayerProfile } from "@/types/game";
@@ -346,6 +346,7 @@ export async function PUT(req: NextRequest) {
       {
         user_id: userId,
         name: safeName,
+        friend_code: getFriendCode(userId),
         avatar_color: p.avatarColor || "#C8FF00",
         avatar_url: safeAvatarUrl,
         title: titleObj?.label ?? "Arena Challenger",
@@ -365,6 +366,7 @@ export async function PUT(req: NextRequest) {
     const rankInfo = await computeGlobalRank(supabase, userId);
     return NextResponse.json({
       ok: true,
+      friendCode: getFriendCode(userId),
       globalRank: rankInfo.globalRank,
       totalPlayers: rankInfo.totalPlayers,
     });

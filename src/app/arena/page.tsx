@@ -50,22 +50,34 @@ interface FinalResultState {
   leveledUp: boolean;
   newLevel: number;
   unlockedBadges: string[];
+  standings?: {
+    playerId: string;
+    name: string;
+    score: number;
+    reps: number;
+    isMe: boolean;
+    isBot: boolean;
+    eliminated?: boolean;
+  }[];
 }
 
 function ArenaContent() {
   const params = useSearchParams();
-  const { profile, hydrated, activeTheme, activeTitle, recordMatchResult } =
+  const { profile, hydrated, authUser, activeTheme, activeTitle, recordMatchResult } =
     usePlayer();
 
   const initialCat = (params.get("cat") as CategoryId) || "squats";
   const initialMode = (params.get("mode") as BattleModeId) || "blitz";
   const urlRoomCode = params.get("room");
 
-  const [category, setCategory] = useState<CategoryId>(
-    CATEGORIES[initialCat] ? initialCat : "squats"
-  );
+  const [categories, setCategories] = useState<CategoryId[]>([
+    CATEGORIES[initialCat] ? initialCat : "squats",
+  ]);
   const [mode, setMode] = useState<BattleModeId>(
     MODES[initialMode] ? initialMode : "blitz"
+  );
+  const [maxPlayers, setMaxPlayers] = useState<number>(
+    initialMode === "private" ? 4 : 2
   );
 
   const [room, setRoom] = useState<MatchRoom | null>(null);
@@ -128,7 +140,10 @@ function ArenaContent() {
 
       const pid = matchPlayerIdRef.current ?? profile.playerId;
       const me = currentRoom.players.find((p) => p.playerId === pid);
-      const opp = currentRoom.players.find((p) => p.playerId !== pid);
+      const others = currentRoom.players.filter((p) => p.playerId !== pid);
+      const opp =
+        [...others].sort((a, b) => b.score - a.score || b.totalReps - a.totalReps)[0] ??
+        others[0];
       const s = snapRef.current;
 
       const myScoreVal = s?.weightedScore ?? me?.score ?? 0;
@@ -140,9 +155,23 @@ function ArenaContent() {
       const comboVal = s?.bestCombo ?? me?.combo ?? 0;
       const formVal = s?.avgFormPct ?? me?.avgFormPct ?? 100;
 
+      const standings = currentRoom.players
+        .map((p) => ({
+          playerId: p.playerId,
+          name: p.name,
+          score: p.playerId === pid ? myScoreVal : p.score,
+          reps: p.playerId === pid ? squatsVal + situpsVal + pushupsVal : p.totalReps,
+          isMe: p.playerId === pid,
+          isBot: p.isBot,
+          eliminated: Boolean(p.forfeited || p.failedEndurance),
+        }))
+        .sort((a, b) => b.score - a.score || b.reps - a.reps);
+
       let resOutcome: "WIN" | "LOSS" | "DRAW";
       if (override) {
         resOutcome = override.result;
+      } else if (currentRoom.winnerIds && currentRoom.winnerIds.includes(pid) && currentRoom.winnerId === null) {
+        resOutcome = "DRAW";
       } else if (currentRoom.winnerId === null) {
         resOutcome = "DRAW";
       } else if (currentRoom.winnerId === pid) {
@@ -209,6 +238,7 @@ function ArenaContent() {
         perfectReps: perfectVal,
         avgFormPct: formVal,
         bestCombo: comboVal,
+        standings,
       });
 
       // Mark local room finished so polling stops cleanly
@@ -254,8 +284,9 @@ function ArenaContent() {
         matchPlayerIdRef.current = payload.playerId;
         setMatchPlayerId(payload.playerId);
         resetMatchRefs();
-        setCategory(data.room.category);
+        setCategories(data.room.exercisePool?.length ? data.room.exercisePool : [data.room.category]);
         setMode(data.room.mode);
+        setMaxPlayers(data.room.maxPlayers || 2);
         setRoom(data.room);
         setResultSummary(null);
         setResetSignal((n) => n + 1);
@@ -288,8 +319,9 @@ function ArenaContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "queue",
-          category,
+          categories,
           mode,
+          maxPlayers: maxPlayers >= 3 ? 4 : 2,
           player: payload,
         }),
       });
@@ -326,8 +358,9 @@ function ArenaContent() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          category,
+          categories,
           mode: "blitz",
+          maxPlayers,
           player: payload,
         }),
       });
@@ -349,7 +382,33 @@ function ArenaContent() {
     }
   };
 
-  const handleBattleAiNow = async (difficulty: BotDifficulty) => {
+  const handleStartNow = async () => {
+    if (!room) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/matchmaking/queue", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "start", code: room.code }),
+      });
+      const data = (await res.json()) as { room?: MatchRoom; error?: string };
+      if (res.ok && data.room) {
+        sfx.matchFound(profile.soundEnabled);
+        resetMatchRefs();
+        setRoom(data.room);
+        setResetSignal((n) => n + 1);
+      } else {
+        setError(data.error || "Could not start battle.");
+      }
+    } catch {
+      setError("Network error starting battle.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleBattleAiNow = async (difficulty: BotDifficulty, fillAll = true) => {
     if (!room) return;
     setBusy(true);
     setError("");
@@ -361,6 +420,7 @@ function ArenaContent() {
           action: "bot",
           code: room.code,
           difficulty,
+          fillAll,
         }),
       });
       const data = (await res.json()) as { room?: MatchRoom; error?: string };
@@ -656,9 +716,15 @@ function ArenaContent() {
     }
   }, [room, finalizeMatch]);
 
-  const opponent = useMemo(
-    () => room?.players.find((p) => p.playerId !== activePlayerId) ?? null,
+  const opponents = useMemo(
+    () => room?.players.filter((p) => p.playerId !== activePlayerId) ?? [],
     [room, activePlayerId]
+  );
+  const opponent = useMemo(
+    () =>
+      [...opponents].sort((a, b) => b.score - a.score || b.totalReps - a.totalReps)[0] ??
+      null,
+    [opponents]
   );
 
   const myScore = mySnap?.weightedScore ?? 0;
@@ -722,19 +788,27 @@ function ArenaContent() {
         </div>
 
         <QueuePanel
-          category={category}
+          categories={categories}
           mode={mode}
-          onCategoryChange={setCategory}
-          onModeChange={setMode}
+          maxPlayers={maxPlayers}
+          onCategoriesChange={setCategories}
+          onModeChange={(m) => {
+            setMode(m);
+            if (m === "private" && maxPlayers < 2) setMaxPlayers(4);
+          }}
+          onMaxPlayersChange={setMaxPlayers}
           waitingRoom={room}
+          currentPlayerId={activePlayerId}
           waitSeconds={waitSeconds}
           busy={busy}
           error={error}
+          isSignedIn={Boolean(authUser)}
           onFindMatch={() => void handleFindMatch()}
           onCancelQueue={() => void handleCancelQueue()}
           onCreatePrivate={() => void handleCreatePrivate()}
           onJoinPrivate={(code) => void joinRoomByCode(code)}
-          onBattleAiNow={(diff) => void handleBattleAiNow(diff)}
+          onStartNow={() => void handleStartNow()}
+          onBattleAiNow={(diff, fillAll) => void handleBattleAiNow(diff, fillAll)}
         />
       </div>
     );
@@ -844,10 +918,17 @@ function ArenaContent() {
 
       {/* Countdown Banner */}
       {room && room.status === "countdown" && (
-        <div className="rounded-3xl border border-[#C8FF00]/40 bg-[#C8FF00]/10 py-6 text-center">
-          <div className="font-mono text-xs uppercase tracking-[0.25em] text-[#C8FF00]">
-            Match Found · {opponent?.name ?? "Rival"} Locked In
+        <div className="rounded-3xl border border-[#C8FF00]/40 bg-[#C8FF00]/10 py-6 px-4 text-center">
+          <div className="font-mono text-xs uppercase tracking-[0.22em] text-[#C8FF00]">
+            {opponents.length > 1
+              ? `Squad Locked · ${room.players.length} Athletes Ready`
+              : `Match Found · ${opponent?.name ?? "Rival"} Locked In`}
           </div>
+          {room.selectedFromPool && (
+            <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-[#00D8FF]/40 bg-[#00D8FF]/15 px-3 py-1 font-mono text-[11px] font-bold uppercase text-[#00D8FF]">
+              Chosen From Pool: {CATEGORIES[room.category].shortName}
+            </div>
+          )}
           <div className="font-display text-7xl sm:text-8xl font-extrabold text-white leading-none mt-1 tabular-nums">
             {countdownSec > 0 ? countdownSec : "CLASH!"}
           </div>
@@ -921,7 +1002,8 @@ function ArenaContent() {
           {/* Right rail: Opponent live skeleton mirror + controls */}
           <div className="space-y-3">
             <OpponentArena
-              opponent={opponent}
+              opponents={opponents}
+              myName={profile.name}
               myScore={myScore}
               myReps={myReps}
               targetReps={room.targetReps}
@@ -1008,6 +1090,7 @@ function ArenaContent() {
           leveledUp={resultSummary.leveledUp}
           newLevel={resultSummary.newLevel}
           unlockedBadges={resultSummary.unlockedBadges}
+          standings={resultSummary.standings}
           onRematch={() => {
             returnToLobby();
             void handleFindMatch();

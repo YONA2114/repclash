@@ -188,19 +188,56 @@ export type MatchStatus =
 export interface MatchRoom {
   code: string;
   category: CategoryId;
+  exercisePool?: CategoryId[]; // multi-exercise pool chosen by players for faster matching
+  selectedFromPool?: boolean;  // true when randomly chosen from multiple exercises
   mode: BattleModeId;
   isPrivate: boolean;
+  hostId?: string;
+  maxPlayers: number;          // 2..4 players
   targetReps: number | null;
   durationSec: number | null;
   status: MatchStatus;
   createdAt: number;
+  autoStartAt?: number | null; // for public 4P rooms once >= 2 players join
   startedAt: number | null;
   endsAt: number | null;
   finishedAt: number | null;
   winnerId: string | null;
+  winnerIds?: string[];        // supports multi-player ties
   winReason: string | null;
   players: MatchPlayerState[];
   storageBackend: "redis" | "memory";
+}
+
+export interface FriendRecord {
+  friendshipId: string;
+  userId: string;
+  name: string;
+  friendCode: string;
+  avatarUrl?: string | null;
+  avatarColor: string;
+  title: string;
+  elo: number;
+  tier: RankTier;
+  wins: number;
+  matches: number;
+  totalReps: number;
+  status: "pending" | "accepted";
+  direction: "incoming" | "outgoing" | "mutual";
+}
+
+export interface RoomInviteRecord {
+  id: string;
+  roomCode: string;
+  fromUserId: string;
+  fromName: string;
+  fromAvatarColor: string;
+  fromAvatarUrl?: string | null;
+  categoryLabel: string;
+  mode: BattleModeId;
+  maxPlayers: number;
+  createdAt: string;
+  expiresAt: string;
 }
 
 export type ChallengeMetric =
@@ -308,6 +345,7 @@ export interface PlayerProfile {
 export interface LeaderboardEntry {
   playerId: string;
   name: string;
+  friendCode?: string;
   avatarColor: string;
   avatarUrl?: string | null;
   title: string;

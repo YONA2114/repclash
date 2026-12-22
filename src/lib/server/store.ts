@@ -1,8 +1,8 @@
 import { Redis } from "@upstash/redis";
-import type { MatchRoom } from "@/types/game";
+import type { CategoryId, MatchRoom } from "@/types/game";
 
 const ROOM_TTL_SEC = 60 * 25; // 25 minutes
-const QUEUE_TTL_SEC = 60;
+const OPEN_ROOM_MAX_AGE_MS = 120_000; // 2 minutes for waiting public squads
 
 interface MemoryState {
   rooms: Map<string, MatchRoom>;
@@ -79,78 +79,95 @@ export async function deleteRoom(code: string): Promise<void> {
   getMemory().rooms.delete(upper);
 }
 
-export async function popMatchingQueueCode(
+/**
+ * Finds the best open public waiting room matching mode + maxPlayers whose
+ * selected exercise pool overlaps with the incoming player's chosen categories.
+ * Prefers fuller rooms so 4-player squads launch faster.
+ */
+export async function findMatchingOpenRoom(
   queueKey: string,
+  requestedPool: CategoryId[],
   excludePlayerId: string
-): Promise<string | null> {
+): Promise<{ room: MatchRoom; overlap: CategoryId[] } | null> {
   const now = Date.now();
   const redis = getRedis();
+  let codes: string[] = [];
+
   if (redis) {
-    const key = `rc:queue:${queueKey}`;
-    const current = (await redis.get<string>(key)) ?? null;
-    if (current) {
-      const room = await getRoom(current);
-      if (
-        room &&
-        room.status === "waiting" &&
-        room.players.length === 1 &&
-        room.players[0].playerId !== excludePlayerId &&
-        now - room.createdAt < 45_000
-      ) {
-        await redis.del(key);
-        return current;
-      }
-      if (!room || room.status !== "waiting" || now - room.createdAt >= 45_000) {
-        await redis.del(key);
-      }
-    }
-    return null;
+    const raw = await redis.get<string[]>(`rc:qlist:${queueKey}`);
+    codes = Array.isArray(raw) ? raw : [];
+  } else {
+    const mem = getMemory();
+    codes = (mem.queues.get(queueKey) ?? [])
+      .filter((entry) => now - entry.createdAt < OPEN_ROOM_MAX_AGE_MS)
+      .map((entry) => entry.code);
   }
 
-  const mem = getMemory();
-  const list = (mem.queues.get(queueKey) ?? []).filter(
-    (entry) => now - entry.createdAt < 45_000
-  );
-  let matched: string | null = null;
-  const remaining: { code: string; createdAt: number }[] = [];
-  for (const entry of list) {
-    if (!matched) {
-      const room = mem.rooms.get(entry.code);
-      if (
-        room &&
-        room.status === "waiting" &&
-        room.players.length === 1 &&
-        room.players[0].playerId !== excludePlayerId
-      ) {
-        matched = entry.code;
-        continue;
-      }
-      if (!room || room.status !== "waiting") continue;
+  let best: { room: MatchRoom; overlap: CategoryId[] } | null = null;
+  const freshCodes: string[] = [];
+
+  for (const code of codes) {
+    const room = await getRoom(code);
+    if (!room || room.status !== "waiting" || room.isPrivate) continue;
+    if (now - room.createdAt >= OPEN_ROOM_MAX_AGE_MS) continue;
+    const maxP = room.maxPlayers || 2;
+    if (room.players.length >= maxP) continue;
+    freshCodes.push(code);
+
+    if (room.players.some((p) => p.playerId === excludePlayerId)) continue;
+    const roomPool =
+      room.exercisePool && room.exercisePool.length > 0
+        ? room.exercisePool
+        : [room.category];
+    const overlap = roomPool.filter((c) => requestedPool.includes(c));
+    if (overlap.length === 0) continue;
+
+    if (!best || room.players.length > best.room.players.length) {
+      best = { room, overlap };
     }
-    remaining.push(entry);
   }
-  mem.queues.set(queueKey, remaining);
-  return matched;
+
+  if (redis) {
+    await redis.set(`rc:qlist:${queueKey}`, freshCodes.slice(-30), { ex: 180 });
+  } else {
+    const mem = getMemory();
+    const list = (mem.queues.get(queueKey) ?? []).filter((e) =>
+      freshCodes.includes(e.code)
+    );
+    mem.queues.set(queueKey, list);
+  }
+
+  return best;
 }
 
 export async function pushQueueCode(queueKey: string, code: string): Promise<void> {
   const redis = getRedis();
   if (redis) {
-    await redis.set(`rc:queue:${queueKey}`, code, { ex: QUEUE_TTL_SEC });
+    const key = `rc:qlist:${queueKey}`;
+    const raw = await redis.get<string[]>(key);
+    const list = Array.isArray(raw) ? raw.filter((c) => c !== code) : [];
+    list.push(code);
+    await redis.set(key, list.slice(-30), { ex: 180 });
     return;
   }
   const mem = getMemory();
-  const list = mem.queues.get(queueKey) ?? [];
+  const list = (mem.queues.get(queueKey) ?? []).filter((e) => e.code !== code);
   list.push({ code, createdAt: Date.now() });
-  mem.queues.set(queueKey, list.slice(-20));
+  mem.queues.set(queueKey, list.slice(-30));
 }
 
 export async function removeQueueCode(queueKey: string, code: string): Promise<void> {
   const redis = getRedis();
   if (redis) {
-    const key = `rc:queue:${queueKey}`;
-    const current = await redis.get<string>(key);
-    if (current === code) await redis.del(key);
+    const key = `rc:qlist:${queueKey}`;
+    const raw = await redis.get<string[]>(key);
+    if (Array.isArray(raw)) {
+      await redis.set(
+        key,
+        raw.filter((c) => c !== code),
+        { ex: 180 }
+      );
+    }
     return;
   }
   const mem = getMemory();

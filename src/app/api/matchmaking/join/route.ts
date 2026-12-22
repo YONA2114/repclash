@@ -25,13 +25,20 @@ export async function POST(req: NextRequest) {
         { status: 404 }
       );
     }
+    const maxP = Math.max(2, Math.min(4, room.maxPlayers || 2));
     const alreadyIn = room.players.some(
       (p) => p.playerId === body.player!.playerId
     );
     if (!alreadyIn) {
-      if (room.players.length >= 2) {
+      if (room.status !== "waiting") {
         return NextResponse.json(
-          { error: "Room is already full" },
+          { error: "That battle has already started." },
+          { status: 409 }
+        );
+      }
+      if (room.players.length >= maxP) {
+        return NextResponse.json(
+          { error: `Room is already full (${maxP}/${maxP} players).` },
           { status: 409 }
         );
       }

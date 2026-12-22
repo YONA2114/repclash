@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { CATEGORIES, MODES } from "@/lib/catalog";
+import { MODES } from "@/lib/catalog";
 import {
   advanceRoomState,
   createPrivateRoom,
+  normalizeCategoryPool,
   type PlayerJoinInput,
 } from "@/lib/server/matchmaking";
 import { getRoom, saveRoom } from "@/lib/server/store";
@@ -26,17 +27,19 @@ export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as {
       category?: CategoryId;
+      categories?: CategoryId[];
       mode?: BattleModeId;
+      maxPlayers?: number;
       player?: PlayerJoinInput;
     };
-    const category: CategoryId =
-      body.category && CATEGORIES[body.category] ? body.category : "squats";
+    const pool = normalizeCategoryPool(body.categories, body.category);
     const mode: BattleModeId =
       body.mode && MODES[body.mode] ? body.mode : "blitz";
+    const maxPlayers = Math.max(2, Math.min(4, Math.round(body.maxPlayers ?? 4)));
     if (!body.player?.playerId) {
       return NextResponse.json({ error: "Missing player identity" }, { status: 400 });
     }
-    const room = await createPrivateRoom(category, mode, body.player);
+    const room = await createPrivateRoom(pool, mode, maxPlayers, body.player);
     return NextResponse.json({ room });
   } catch {
     return NextResponse.json({ error: "Failed to create room" }, { status: 500 });
