@@ -2,7 +2,16 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Cloud, LogIn, LogOut, SlidersHorizontal, X } from "lucide-react";
+import {
+  Cloud,
+  LogIn,
+  LogOut,
+  Mail,
+  Send,
+  SlidersHorizontal,
+  Trophy,
+  X,
+} from "lucide-react";
 import { AVATAR_COLORS, getInitials, getRankInfo } from "@/lib/catalog";
 import { usePlayer } from "@/components/PlayerProvider";
 import type { SensitivityLevel } from "@/types/game";
@@ -17,17 +26,22 @@ export function ProfileModal() {
   const {
     profile,
     authUser,
+    globalRank,
+    totalPlayers,
     levelInfo,
     activeTitle,
     profileModalOpen,
     setProfileModalOpen,
     updateProfileBasics,
+    updateEmailPrefs,
+    sendTestEmail,
     signOut,
   } = usePlayer();
 
   const [name, setName] = useState(profile.name);
   const [color, setColor] = useState(profile.avatarColor);
   const [sensitivity, setSensitivity] = useState<SensitivityLevel>(profile.sensitivity);
+  const [sendingTest, setSendingTest] = useState(false);
 
   useEffect(() => {
     if (profileModalOpen) {
@@ -90,12 +104,17 @@ export function ProfileModal() {
         {authUser ? (
           <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-[#C8FF00]/30 bg-[#C8FF00]/[0.07] px-3.5 py-2.5">
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#C8FF00]">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#C8FF00]">
                 <Cloud className="h-3.5 w-3.5 shrink-0" />
-                Cloud Synced (Google)
+                Cloud Synced
+                {globalRank && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-black/40 px-2 py-0.5 font-mono text-[10px] text-[#FACC15]">
+                    <Trophy className="h-2.5 w-2.5" /> #{globalRank}/{totalPlayers}
+                  </span>
+                )}
               </div>
               {authUser.email && (
-                <div className="truncate font-mono text-[10px] text-zinc-400">
+                <div className="truncate font-mono text-[10px] text-zinc-400 mt-0.5">
                   {authUser.email}
                 </div>
               )}
@@ -115,7 +134,7 @@ export function ProfileModal() {
         ) : (
           <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-white/[0.1] bg-[#09090B] px-3.5 py-2.5">
             <div className="text-xs text-zinc-400">
-              Playing as <strong className="text-white">Guest</strong> — progress stays in this browser.
+              Sign in with Google to appear on the <strong className="text-white">Global Leaderboard</strong> & get streak emails.
             </div>
             <Link
               href="/login"
@@ -164,7 +183,69 @@ export function ProfileModal() {
           </div>
         </div>
 
-        <div className="mt-5 space-y-4">
+        {/* Email Reminder Preferences */}
+        {authUser && (
+          <div className="mt-4 rounded-xl border border-white/[0.08] bg-[#09090B] p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                <Mail className="h-3.5 w-3.5 text-[#00D8FF]" />
+                Email Reminders
+              </span>
+              <input
+                type="checkbox"
+                checked={profile.emailPrefs.enabled}
+                onChange={(e) => updateEmailPrefs({ enabled: e.target.checked })}
+                className="accent-[#C8FF00] h-4 w-4"
+              />
+            </div>
+            {profile.emailPrefs.enabled && (
+              <div className="space-y-1.5 pl-1 text-[11px] text-zinc-300">
+                <label className="flex items-center justify-between cursor-pointer">
+                  <span>Streak-at-risk alerts</span>
+                  <input
+                    type="checkbox"
+                    checked={profile.emailPrefs.streakRisk}
+                    onChange={(e) => updateEmailPrefs({ streakRisk: e.target.checked })}
+                    className="accent-[#C8FF00]"
+                  />
+                </label>
+                <label className="flex items-center justify-between cursor-pointer">
+                  <span>Daily & weekly events</span>
+                  <input
+                    type="checkbox"
+                    checked={profile.emailPrefs.dailyEvents}
+                    onChange={(e) => updateEmailPrefs({ dailyEvents: e.target.checked })}
+                    className="accent-[#C8FF00]"
+                  />
+                </label>
+                <label className="flex items-center justify-between cursor-pointer">
+                  <span>Unclaimed points & rewards</span>
+                  <input
+                    type="checkbox"
+                    checked={profile.emailPrefs.missedPoints}
+                    onChange={(e) => updateEmailPrefs({ missedPoints: e.target.checked })}
+                    className="accent-[#C8FF00]"
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={sendingTest}
+                  onClick={async () => {
+                    setSendingTest(true);
+                    await sendTestEmail("test");
+                    setSendingTest(false);
+                  }}
+                  className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] py-1.5 text-[11px] font-semibold text-[#00D8FF] hover:bg-white/[0.08] disabled:opacity-50"
+                >
+                  <Send className="h-3 w-3" />
+                  {sendingTest ? "Sending..." : "Send Test Email"}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="mt-4 space-y-4">
           <div>
             <label className="text-xs font-medium uppercase tracking-wider text-zinc-400">
               Athlete Callsign

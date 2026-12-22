@@ -10,6 +10,8 @@ import {
   Coins,
   Crown,
   Flame,
+  Mail,
+  Send,
   Target,
   Zap,
 } from "lucide-react";
@@ -129,8 +131,18 @@ function ChallengeCard({
 }
 
 export default function ChallengesPage() {
-  const { profile, hydrated, claimChallenge, claimStreakDay } = usePlayer();
+  const {
+    profile,
+    hydrated,
+    authUser,
+    emailConfigured,
+    claimChallenge,
+    claimStreakDay,
+    updateEmailPrefs,
+    sendTestEmail,
+  } = usePlayer();
   const [countdown, setCountdown] = useState("06:00:00");
+  const [sendingTest, setSendingTest] = useState(false);
 
   useEffect(() => {
     const tick = () => setCountdown(getCountdownToMidnight());
@@ -314,6 +326,100 @@ export default function ChallengesPage() {
             );
           })}
         </div>
+      </section>
+
+      {/* Email Alerts Section */}
+      <section className="rounded-3xl border border-white/[0.1] bg-[#111114] p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.18em] text-[#00D8FF]">
+              <Mail className="h-3.5 w-3.5" />
+              Email Notifications
+            </div>
+            <h2 className="mt-1 font-display text-2xl sm:text-3xl font-bold uppercase tracking-wide text-white">
+              Never Miss A Streak Or Event
+            </h2>
+            <p className="mt-1 text-xs text-zinc-400 max-w-xl">
+              Get emailed on your Google address when your streak is expiring, new daily/weekly events open, or unclaimed RepCoins remain before midnight reset.
+            </p>
+          </div>
+
+          {authUser ? (
+            <button
+              type="button"
+              disabled={sendingTest}
+              onClick={async () => {
+                setSendingTest(true);
+                await sendTestEmail("streak_risk");
+                setSendingTest(false);
+              }}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#00D8FF] px-4 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#09090B] hover:bg-[#3de4ff] transition disabled:opacity-50"
+            >
+              <Send className="h-3.5 w-3.5" />
+              {sendingTest ? "Sending..." : "Send Test Streak Email"}
+            </button>
+          ) : (
+            <Link
+              href="/login?next=/challenges"
+              className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#09090B] hover:bg-zinc-200 transition"
+            >
+              Sign In With Google
+            </Link>
+          )}
+        </div>
+
+        {authUser && (
+          <div className="mt-5 grid gap-3 sm:grid-cols-3">
+            {[
+              {
+                key: "streakRisk" as const,
+                title: "Streak At Risk",
+                desc: "Before midnight if you haven't logged a rep.",
+              },
+              {
+                key: "dailyEvents" as const,
+                title: "Daily & Weekly Events",
+                desc: "New missions & global rank movement alerts.",
+              },
+              {
+                key: "missedPoints" as const,
+                title: "Missed Points",
+                desc: "Unclaimed RepCoins & XP waiting to be collected.",
+              },
+            ].map((item) => (
+              <label
+                key={item.key}
+                className="flex items-start justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#09090B] p-4 cursor-pointer"
+              >
+                <div>
+                  <div className="text-sm font-semibold text-white">
+                    {item.title}
+                  </div>
+                  <div className="text-[11px] text-zinc-400 mt-0.5">
+                    {item.desc}
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={profile.emailPrefs.enabled && profile.emailPrefs[item.key]}
+                  onChange={(e) =>
+                    updateEmailPrefs({
+                      enabled: true,
+                      [item.key]: e.target.checked,
+                    })
+                  }
+                  className="accent-[#C8FF00] h-4 w-4 mt-1"
+                />
+              </label>
+            ))}
+          </div>
+        )}
+
+        {authUser && !emailConfigured && (
+          <p className="mt-3 text-[11px] font-mono text-[#FACC15]">
+            Status: Preferences saved to Supabase. Add RESEND_API_KEY in Vercel & Supabase Edge Function Secrets to activate live email delivery.
+          </p>
+        )}
       </section>
     </div>
   );

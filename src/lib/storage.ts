@@ -6,7 +6,8 @@ import type {
   PlayerProfile,
 } from "@/types/game";
 
-const STORAGE_KEY = "repclash_profile_v1";
+// Bumped to v2 for full global reset (all ranks now derive solely from real Google logins).
+const STORAGE_KEY = "repclash_profile_v2";
 
 function randomId(prefix: string): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
@@ -19,14 +20,15 @@ export function createDefaultProfile(): PlayerProfile {
   const today = getTodayKey();
   const week = getWeekKey();
   return {
-    playerId: randomId("ath"),
+    playerId: randomId("guest"),
     name: "Athlete",
     avatarColor: AVATAR_COLORS[0],
-    elo: 1120,
+    avatarUrl: null,
+    elo: 1000,
     xp: 0,
     level: 1,
-    coins: 150,
-    streakDays: 1,
+    coins: 0,
+    streakDays: 0,
     lastActiveDate: today,
     streakClaims: [],
     streakCycleDay: 1,
@@ -37,6 +39,12 @@ export function createDefaultProfile(): PlayerProfile {
     unlockedBadgeIds: [],
     sensitivity: "standard",
     soundEnabled: true,
+    emailPrefs: {
+      enabled: true,
+      streakRisk: true,
+      dailyEvents: true,
+      missedPoints: true,
+    },
     stats: {
       totalSquats: 0,
       totalSitups: 0,
@@ -86,9 +94,9 @@ export function refreshTemporalFields(profile: PlayerProfile): PlayerProfile {
   }
   if (next.lastActiveDate !== today) {
     const gap = dayDiff(next.lastActiveDate, today);
-    if (gap === 1) {
+    if (gap === 1 && next.streakDays > 0) {
       const nextStreak = next.streakDays + 1;
-      const nextCycle = ((next.streakCycleDay) % 7) + 1;
+      const nextCycle = (next.streakCycleDay % 7) + 1;
       next = {
         ...next,
         streakDays: nextStreak,
@@ -98,7 +106,7 @@ export function refreshTemporalFields(profile: PlayerProfile): PlayerProfile {
     } else if (gap > 1) {
       next = {
         ...next,
-        streakDays: 1,
+        streakDays: 0,
         streakCycleDay: 1,
         lastActiveDate: today,
       };
@@ -110,6 +118,9 @@ export function refreshTemporalFields(profile: PlayerProfile): PlayerProfile {
 export function loadProfile(): PlayerProfile {
   if (typeof window === "undefined") return createDefaultProfile();
   try {
+    // Clear legacy v1 key so old stats never linger
+    window.localStorage.removeItem("repclash_profile_v1");
+
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
       const fresh = createDefaultProfile();
@@ -121,11 +132,16 @@ export function loadProfile(): PlayerProfile {
     const merged: PlayerProfile = {
       ...base,
       ...parsed,
+      emailPrefs: { ...base.emailPrefs, ...(parsed.emailPrefs ?? {}) },
       stats: { ...base.stats, ...(parsed.stats ?? {}) },
       dailyProgress: parsed.dailyProgress ?? {},
       weeklyProgress: parsed.weeklyProgress ?? {},
-      unlockedThemeIds: parsed.unlockedThemeIds?.length ? parsed.unlockedThemeIds : ["volt"],
-      unlockedTitleIds: parsed.unlockedTitleIds?.length ? parsed.unlockedTitleIds : ["challenger"],
+      unlockedThemeIds: parsed.unlockedThemeIds?.length
+        ? parsed.unlockedThemeIds
+        : ["volt"],
+      unlockedTitleIds: parsed.unlockedTitleIds?.length
+        ? parsed.unlockedTitleIds
+        : ["challenger"],
       unlockedBadgeIds: parsed.unlockedBadgeIds ?? [],
       streakClaims: parsed.streakClaims ?? [],
       matchHistory: (parsed.matchHistory ?? []).slice(0, 40),

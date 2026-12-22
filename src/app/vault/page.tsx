@@ -66,7 +66,7 @@ export default function VaultPage() {
         <div className="flex items-center gap-2 rounded-2xl border border-[#FACC15]/30 bg-[#FACC15]/10 px-5 py-3">
           <Coins className="h-5 w-5 text-[#FACC15]" />
           <span className="font-mono text-xl font-bold text-white tabular-nums">
-            {hydrated ? profile.coins.toLocaleString() : 150}
+            {hydrated ? profile.coins.toLocaleString() : 0}
           </span>
           <span className="text-xs font-mono uppercase text-[#FACC15]">RC</span>
         </div>

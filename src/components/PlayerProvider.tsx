@@ -38,6 +38,7 @@ import type {
   ArenaTitle,
   BattleModeId,
   CategoryId,
+  EmailPreferences,
   MatchHistoryEntry,
   PlayerProfile,
   SensitivityLevel,
@@ -94,6 +95,9 @@ interface PlayerContextValue {
   authUser: AuthUser | null;
   authLoading: boolean;
   cloudSyncing: boolean;
+  globalRank: number | null;
+  totalPlayers: number;
+  emailConfigured: boolean;
   levelInfo: { level: number; currentLevelXp: number; nextLevelXp: number };
   activeTheme: SkeletonTheme;
   activeTitle: ArenaTitle;
@@ -109,6 +113,12 @@ interface PlayerContextValue {
     avatarColor?: string;
     sensitivity?: SensitivityLevel;
   }) => void;
+  updateEmailPrefs: (patch: Partial<EmailPreferences>) => void;
+  sendTestEmail: (kind?: "streak_risk" | "daily_event" | "missed_points" | "test") => Promise<{
+    sent: boolean;
+    configured?: boolean;
+    message: string;
+  }>;
   toggleSound: () => void;
   recordTrainingSession: (payload: RecordTrainingPayload) => { coins: number; xp: number };
   recordMatchResult: (payload: RecordMatchPayload) => MatchRewardSummary;
@@ -174,6 +184,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [globalRank, setGlobalRank] = useState<number | null>(null);
+  const [totalPlayers, setTotalPlayers] = useState<number>(0);
+  const [emailConfigured, setEmailConfigured] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
 
@@ -199,46 +212,27 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       if (!authUserRef.current) return;
       setCloudSyncing(true);
       try {
-        await fetch("/api/profile", {
+        const res = await fetch("/api/profile", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ profile: next, newMatch }),
         });
+        const data = (await res.json()) as {
+          globalRank?: number | null;
+          totalPlayers?: number;
+        };
+        if (res.ok) {
+          if (data.globalRank !== undefined) setGlobalRank(data.globalRank);
+          if (typeof data.totalPlayers === "number") setTotalPlayers(data.totalPlayers);
+        }
       } catch {
-        // local state stays intact; retried on next update
+        // local state stays intact
       } finally {
         setCloudSyncing(false);
       }
     },
     []
   );
-
-  const syncLeaderboard = useCallback(async (p: PlayerProfile) => {
-    if (authUserRef.current) return; // authenticated users sync via /api/profile
-    try {
-      const titleObj = ARENA_TITLES.find((t) => t.id === p.selectedTitleId);
-      await fetch("/api/leaderboard", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          playerId: p.playerId,
-          name: p.name,
-          avatarColor: p.avatarColor,
-          avatarUrl: p.avatarUrl ?? null,
-          title: titleObj?.label ?? "Arena Challenger",
-          elo: p.elo,
-          wins: p.stats.matchesWon,
-          matches: p.stats.matchesPlayed,
-          totalSquats: p.stats.totalSquats,
-          totalSitups: p.stats.totalSitups,
-          totalReps: p.stats.totalReps,
-          verifiedCamera: p.stats.cameraVerifiedReps > 0,
-        }),
-      });
-    } catch {
-      // non-fatal
-    }
-  }, []);
 
   const commit = useCallback(
     (updater: (prev: PlayerProfile) => PlayerProfile, newMatch?: MatchHistoryEntry) => {
@@ -255,7 +249,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [persistToCloud]
   );
 
-  // Hydrate guest profile and load Supabase authenticated session + cloud profile
   useEffect(() => {
     let active = true;
     const guest = loadProfile();
@@ -270,12 +263,21 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           authenticated?: boolean;
           user?: AuthUser;
           profile?: PlayerProfile | null;
+          globalRank?: number | null;
+          totalPlayers?: number;
+          emailConfigured?: boolean;
         };
         if (!active) return;
+
+        setEmailConfigured(Boolean(data.emailConfigured));
+        if (typeof data.totalPlayers === "number") {
+          setTotalPlayers(data.totalPlayers);
+        }
 
         if (data.authenticated && data.user) {
           setAuthUser(data.user);
           authUserRef.current = data.user;
+          setGlobalRank(data.globalRank ?? null);
 
           if (data.profile) {
             const refreshed = refreshTemporalFields({
@@ -283,20 +285,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
               avatarUrl: data.user.avatarUrl ?? data.profile.avatarUrl,
             });
             setProfile(refreshed);
-            // If streak/day rolled over on sign-in, persist updated temporal state
             if (
               refreshed.dailyDate !== data.profile.dailyDate ||
               refreshed.lastActiveDate !== data.profile.lastActiveDate ||
               refreshed.weeklyKey !== data.profile.weeklyKey
             ) {
-              void fetch("/api/profile", {
-                method: "PUT",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ profile: refreshed }),
-              });
+              void persistToCloud(refreshed);
             }
           } else {
-            // First Google sign-in: migrate guest progress into cloud profile
             const migrated: PlayerProfile = refreshTemporalFields({
               ...guest,
               playerId: data.user.id,
@@ -307,14 +303,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
               avatarUrl: data.user.avatarUrl,
             });
             setProfile(migrated);
-            await fetch("/api/profile", {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ profile: migrated }),
-            });
+            await persistToCloud(migrated);
             pushToast({
               title: "Google Account Connected",
-              subtitle: "Your coins, streak & progress are now cloud-synced",
+              subtitle: "Progress & Global Rank are now synced",
               tone: "volt",
             });
           }
@@ -330,7 +322,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [pushToast]);
+  }, [persistToCloud, pushToast]);
 
   const signInWithGoogle = useCallback(async (nextPath = "/") => {
     if (!isSupabaseConfigured()) {
@@ -363,8 +355,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setAuthUser(null);
       authUserRef.current = null;
-      const freshGuest = loadProfile();
-      setProfile(freshGuest);
+      setGlobalRank(null);
+      setProfile(loadProfile());
       pushToast({ title: "Signed out", subtitle: "Switched to local guest mode", tone: "cyan" });
     }
   }, [profile, pushToast]);
@@ -382,6 +374,48 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       pushToast({ title: "Profile updated", tone: "cyan" });
     },
     [commit, pushToast]
+  );
+
+  const updateEmailPrefs = useCallback(
+    (patch: Partial<EmailPreferences>) => {
+      commit((prev) => ({
+        ...prev,
+        emailPrefs: { ...prev.emailPrefs, ...patch },
+      }));
+      pushToast({ title: "Email preferences saved", tone: "cyan" });
+    },
+    [commit, pushToast]
+  );
+
+  const sendTestEmail = useCallback(
+    async (kind: "streak_risk" | "daily_event" | "missed_points" | "test" = "test") => {
+      if (!authUserRef.current) {
+        return { sent: false, message: "Sign in with Google first to receive emails." };
+      }
+      const res = await fetch("/api/notifications/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind }),
+      });
+      const data = (await res.json()) as {
+        sent?: boolean;
+        configured?: boolean;
+        message?: string;
+        error?: string;
+      };
+      if (data.sent) {
+        pushToast({ title: "Reminder email sent!", subtitle: data.message, tone: "volt" });
+        return { sent: true, configured: true, message: data.message || "Email sent!" };
+      }
+      const msg = data.message || data.error || "Unable to send email yet.";
+      pushToast({
+        title: data.configured === false ? "Email provider pending" : "Email failed",
+        subtitle: msg,
+        tone: "coral",
+      });
+      return { sent: false, configured: data.configured, message: msg };
+    },
+    [pushToast]
   );
 
   const toggleSound = useCallback(() => {
@@ -428,6 +462,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           xp: nextXp,
           level: lvl,
           coins: prev.coins + coins,
+          streakDays: Math.max(1, prev.streakDays),
+          lastActiveDate: today,
           stats: nextStats,
           dailyProgress: incrementChallengeMetric(
             prev.dailyProgress,
@@ -512,7 +548,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       let leveledUp = false;
       let newLevel = profile.level;
       let unlockedBadges: string[] = [];
-      let updatedForSync: PlayerProfile | null = null;
 
       const historyEntry: MatchHistoryEntry = {
         id: `m_${Date.now()}`,
@@ -569,6 +604,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           xp: nextXp,
           level: lvl,
           coins: prev.coins + coinsEarned,
+          streakDays: Math.max(1, prev.streakDays),
+          lastActiveDate: today,
           stats: nextStats,
           dailyProgress: incrementChallengeMetric(
             prev.dailyProgress,
@@ -611,15 +648,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           draft.xp += badges.bonusXp;
           draft.level = computeLevelFromXp(draft.xp).level;
         }
-        updatedForSync = draft;
         return draft;
       }, historyEntry);
 
       if (payload.result === "WIN" || leveledUp) {
         fireCelebration();
-      }
-      if (updatedForSync) {
-        void syncLeaderboard(updatedForSync);
       }
       return {
         coinsEarned,
@@ -630,7 +663,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         unlockedBadges,
       };
     },
-    [commit, profile.elo, profile.level, syncLeaderboard]
+    [commit, profile.elo, profile.level]
   );
 
   const claimChallenge = useCallback(
@@ -691,6 +724,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           xp: nextXp,
           level: computeLevelFromXp(nextXp).level,
           coins: prev.coins + reward.coins,
+          streakDays: Math.max(1, prev.streakDays),
           streakClaims: [...prev.streakClaims, claimKey],
         };
       });
@@ -774,6 +808,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       authUser,
       authLoading,
       cloudSyncing,
+      globalRank,
+      totalPlayers,
+      emailConfigured,
       levelInfo,
       activeTheme,
       activeTitle,
@@ -785,6 +822,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       signInWithGoogle,
       signOut,
       updateProfileBasics,
+      updateEmailPrefs,
+      sendTestEmail,
       toggleSound,
       recordTrainingSession,
       recordMatchResult,
@@ -799,6 +838,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       authUser,
       authLoading,
       cloudSyncing,
+      globalRank,
+      totalPlayers,
+      emailConfigured,
       levelInfo,
       activeTheme,
       activeTitle,
@@ -809,6 +851,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       signInWithGoogle,
       signOut,
       updateProfileBasics,
+      updateEmailPrefs,
+      sendTestEmail,
       toggleSound,
       recordTrainingSession,
       recordMatchResult,

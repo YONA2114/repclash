@@ -87,14 +87,14 @@ export function Navbar() {
             <div className="hidden sm:flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#111114] px-3 py-1.5 text-xs font-mono tabular-nums">
               <Flame className="h-3.5 w-3.5 text-[#FF5A36]" />
               <span className="text-white font-semibold">
-                {hydrated ? profile.streakDays : 1}d
+                {hydrated ? profile.streakDays : 0}d
               </span>
             </div>
 
             <div className="flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#111114] px-3 py-1.5 text-xs font-mono tabular-nums">
               <Coins className="h-3.5 w-3.5 text-[#FACC15]" />
               <span className="text-white font-semibold">
-                {hydrated ? profile.coins.toLocaleString() : "150"}
+                {hydrated ? profile.coins.toLocaleString() : "0"}
               </span>
             </div>
 

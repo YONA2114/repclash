@@ -28,7 +28,7 @@ import type { BattleModeId, CategoryId } from "@/types/game";
 
 export default function HomePage() {
   const router = useRouter();
-  const { profile, hydrated } = usePlayer();
+  const { profile, hydrated, globalRank, totalPlayers } = usePlayer();
   const [selectedCat, setSelectedCat] = useState<CategoryId>("squats");
   const [selectedMode, setSelectedMode] = useState<BattleModeId>("blitz");
   const [countdown, setCountdown] = useState("06:00:00");
@@ -89,13 +89,15 @@ export default function HomePage() {
             <div className="rounded-2xl border border-white/[0.07] bg-[#111114]/80 px-4 py-3">
               <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-zinc-500">
                 <Shield className="h-3 w-3" style={{ color: rank.color }} />
-                Rank
+                Global Rank
               </div>
               <div className="mt-1 font-display text-2xl font-bold text-white leading-none">
-                {hydrated ? rank.tier : "SILVER"}
+                {hydrated && globalRank ? `#${globalRank}` : "Unranked"}
               </div>
               <div className="font-mono text-[11px] text-zinc-400 tabular-nums mt-0.5">
-                {hydrated ? profile.elo : 1120} ELO
+                {hydrated && globalRank
+                  ? `of ${totalPlayers} · ${profile.elo} ELO`
+                  : "Sign in to rank"}
               </div>
             </div>
             <div className="rounded-2xl border border-white/[0.07] bg-[#111114]/80 px-4 py-3">
@@ -104,7 +106,7 @@ export default function HomePage() {
                 Streak
               </div>
               <div className="mt-1 font-display text-2xl font-bold text-white leading-none tabular-nums">
-                {hydrated ? profile.streakDays : 1} Days
+                {hydrated ? profile.streakDays : 0} Days
               </div>
               <div className="font-mono text-[11px] text-zinc-400 mt-0.5">Active</div>
             </div>
@@ -124,7 +126,7 @@ export default function HomePage() {
                 Balance
               </div>
               <div className="mt-1 font-display text-2xl font-bold text-white leading-none tabular-nums">
-                {hydrated ? profile.coins : 150}
+                {hydrated ? profile.coins : 0}
               </div>
               <div className="font-mono text-[11px] text-zinc-400 mt-0.5">RepCoins</div>
             </div>

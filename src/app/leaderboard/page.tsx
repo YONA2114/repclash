@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Camera, Cpu, History, Trophy } from "lucide-react";
+import Link from "next/link";
+import { Camera, Cpu, History, LogIn, Trophy, Users } from "lucide-react";
 import { CATEGORIES, getInitials, getRankInfo, MODES } from "@/lib/catalog";
 import { usePlayer } from "@/components/PlayerProvider";
 import type { LeaderboardEntry } from "@/types/game";
@@ -9,90 +10,106 @@ import type { LeaderboardEntry } from "@/types/game";
 type SortKey = "elo" | "totalReps" | "totalSquats" | "totalSitups";
 
 export default function LeaderboardPage() {
-  const { profile, hydrated, activeTitle } = usePlayer();
+  const { profile, hydrated, authUser } = usePlayer();
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [sortKey, setSortKey] = useState<SortKey>("elo");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch("/api/leaderboard")
+    fetch("/api/leaderboard", { cache: "no-store" })
       .then((r) => r.json())
       .then((d: { entries?: LeaderboardEntry[] }) => {
         if (d.entries) setEntries(d.entries);
       })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, []);
+  }, [profile.elo, profile.stats.totalReps]);
 
   const ranked = useMemo(() => {
-    const map = new Map<string, LeaderboardEntry>();
-    for (const e of entries) map.set(e.playerId, e);
-    if (hydrated) {
-      map.set(profile.playerId, {
-        playerId: profile.playerId,
-        name: profile.name,
-        avatarColor: profile.avatarColor,
-        avatarUrl: profile.avatarUrl ?? null,
-        title: activeTitle.label,
-        tier: getRankInfo(profile.elo).tier,
-        elo: profile.elo,
-        wins: profile.stats.matchesWon,
-        matches: profile.stats.matchesPlayed,
-        totalSquats: profile.stats.totalSquats,
-        totalSitups: profile.stats.totalSitups,
-        totalReps: profile.stats.totalReps,
-        verifiedCamera: profile.stats.cameraVerifiedReps > 0,
-        updatedAt: 0,
-        isCurrentUser: true,
-      });
-    }
-    return Array.from(map.values()).sort((a, b) => b[sortKey] - a[sortKey]);
-  }, [entries, profile, hydrated, activeTitle.label, sortKey]);
+    return [...entries].sort(
+      (a, b) =>
+        b[sortKey] - a[sortKey] ||
+        b.totalReps - a.totalReps ||
+        a.updatedAt - b.updatedAt
+    );
+  }, [entries, sortKey]);
+
+  const myRank = authUser
+    ? ranked.findIndex((e) => e.playerId === authUser.id) + 1
+    : 0;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 sm:px-6 pt-8 space-y-10">
+    <div className="mx-auto max-w-6xl px-4 sm:px-6 pt-8 space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.18em] text-[#00D8FF]">
-            <Trophy className="h-3.5 w-3.5" /> Season Standings
+            <Trophy className="h-3.5 w-3.5" /> Worldwide Google-Verified Standings
           </div>
           <h1 className="mt-1 font-display text-4xl sm:text-5xl font-extrabold uppercase tracking-wide text-white">
-            Leaderboard
+            Global Leaderboard
           </h1>
           <p className="mt-1 text-sm text-zinc-400">
-            Compete for Apex rank across ELO, squats, sit-ups, and total volume.
+            Ranked solely by real Google-signed-in players worldwide — zero bots or seeded accounts.
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 rounded-2xl border border-white/[0.08] bg-[#111114] p-1">
-          {[
-            { id: "elo", label: "ELO" },
-            { id: "totalReps", label: "Total Reps" },
-            { id: "totalSquats", label: "Squats" },
-            { id: "totalSitups", label: "Sit-Ups" },
-          ].map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => setSortKey(opt.id as SortKey)}
-              className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
-                sortKey === opt.id
-                  ? "bg-[#C8FF00] text-[#09090B]"
-                  : "text-zinc-400 hover:text-white"
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 rounded-2xl border border-white/[0.08] bg-[#111114] px-3.5 py-2 font-mono text-xs text-zinc-300">
+            <Users className="h-3.5 w-3.5 text-[#C8FF00]" />
+            <span>{ranked.length} Athlete{ranked.length === 1 ? "" : "s"}</span>
+            {myRank > 0 && (
+              <>
+                <span className="text-white/20">·</span>
+                <span className="text-[#FACC15] font-bold">You: #{myRank}</span>
+              </>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-white/[0.08] bg-[#111114] p-1">
+            {[
+              { id: "elo", label: "ELO" },
+              { id: "totalReps", label: "Total Reps" },
+              { id: "totalSquats", label: "Squats" },
+              { id: "totalSitups", label: "Sit-Ups" },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setSortKey(opt.id as SortKey)}
+                className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                  sortKey === opt.id
+                    ? "bg-[#C8FF00] text-[#09090B]"
+                    : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
+
+      {!authUser && hydrated && (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#C8FF00]/30 bg-[#C8FF00]/[0.07] px-5 py-4">
+          <div className="text-sm text-zinc-200">
+            Only <strong className="text-white">Google-signed-in players</strong> are ranked globally. Sign in to claim your rank across the world.
+          </div>
+          <Link
+            href="/login?next=/leaderboard"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#C8FF00] px-4 py-2 text-xs font-extrabold uppercase tracking-wider text-[#09090B] hover:bg-[#d7ff42] transition"
+          >
+            <LogIn className="h-3.5 w-3.5" />
+            Sign In With Google
+          </Link>
+        </div>
+      )}
 
       {/* Table */}
       <div className="overflow-x-auto rounded-3xl border border-white/[0.08] bg-[#111114]">
         <table className="w-full min-w-[640px] text-left">
           <thead>
             <tr className="border-b border-white/[0.08] text-[10px] font-mono uppercase tracking-wider text-zinc-500">
-              <th className="py-3.5 pl-5 pr-2 w-14">#</th>
+              <th className="py-3.5 pl-5 pr-2 w-16">Rank</th>
               <th className="py-3.5 px-3">Athlete</th>
               <th className="py-3.5 px-3">Tier</th>
               <th className="py-3.5 px-3 text-right">ELO</th>
@@ -103,34 +120,43 @@ export default function LeaderboardPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-white/[0.05]">
-            {loading && ranked.length === 0 ? (
+            {loading ? (
               <tr>
                 <td colSpan={8} className="py-12 text-center text-sm text-zinc-500">
-                  Loading arena standings...
+                  Loading global standings...
+                </td>
+              </tr>
+            ) : ranked.length === 0 ? (
+              <tr>
+                <td colSpan={8} className="py-14 text-center">
+                  <div className="text-sm font-semibold text-white">
+                    Season Reset — Be the First on the Global Board!
+                  </div>
+                  <p className="mt-1 text-xs text-zinc-400">
+                    Sign in with Google and complete a workout or battle to claim Global Rank #1.
+                  </p>
                 </td>
               </tr>
             ) : (
               ranked.map((entry, idx) => {
                 const rank = getRankInfo(entry.elo);
-                const isMe = entry.isCurrentUser || entry.playerId === profile.playerId;
+                const isMe = authUser ? entry.playerId === authUser.id : false;
                 return (
                   <tr
                     key={entry.playerId}
                     className={`transition ${
-                      isMe
-                        ? "bg-[#C8FF00]/[0.07]"
-                        : "hover:bg-white/[0.02]"
+                      isMe ? "bg-[#C8FF00]/[0.07]" : "hover:bg-white/[0.02]"
                     }`}
                   >
                     <td className="py-3.5 pl-5 pr-2 font-mono text-sm font-bold tabular-nums text-zinc-400">
                       {idx === 0 ? (
-                        <span className="text-[#FACC15]">01</span>
+                        <span className="text-[#FACC15]">#1</span>
                       ) : idx === 1 ? (
-                        <span className="text-zinc-200">02</span>
+                        <span className="text-zinc-200">#2</span>
                       ) : idx === 2 ? (
-                        <span className="text-[#CD7F32]">03</span>
+                        <span className="text-[#CD7F32]">#3</span>
                       ) : (
-                        String(idx + 1).padStart(2, "0")
+                        `#${idx + 1}`
                       )}
                     </td>
                     <td className="py-3.5 px-3">
@@ -165,7 +191,7 @@ export default function LeaderboardPage() {
                                 <Camera className="h-3.5 w-3.5" />
                               </span>
                             ) : (
-                              <span title="Simulator / Mixed" className="text-zinc-600">
+                              <span title="No camera reps yet" className="text-zinc-600">
                                 <Cpu className="h-3.5 w-3.5" />
                               </span>
                             )}

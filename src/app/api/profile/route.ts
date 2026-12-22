@@ -7,6 +7,7 @@ import type { MatchHistoryEntry, PlayerProfile } from "@/types/game";
 interface ProfileRow {
   user_id: string;
   display_name: string;
+  email: string | null;
   avatar_url: string | null;
   avatar_color: string;
   elo: number;
@@ -24,6 +25,10 @@ interface ProfileRow {
   unlocked_badge_ids: string[];
   sensitivity: "strict" | "standard" | "accessible";
   sound_enabled: boolean;
+  email_notifications_enabled: boolean | null;
+  notify_streak_risk: boolean | null;
+  notify_daily_events: boolean | null;
+  notify_missed_points: boolean | null;
   stats: PlayerProfile["stats"];
   daily_date: string;
   daily_progress: PlayerProfile["dailyProgress"];
@@ -93,6 +98,12 @@ function mapRowToProfile(row: ProfileRow, history: MatchRow[]): PlayerProfile {
       : [],
     sensitivity: row.sensitivity,
     soundEnabled: row.sound_enabled,
+    emailPrefs: {
+      enabled: row.email_notifications_enabled !== false,
+      streakRisk: row.notify_streak_risk !== false,
+      dailyEvents: row.notify_daily_events !== false,
+      missedPoints: row.notify_missed_points !== false,
+    },
     stats: { ...defaultStats, ...(row.stats ?? {}) },
     dailyDate: row.daily_date,
     dailyProgress: row.daily_progress ?? {},
@@ -119,6 +130,27 @@ function mapRowToProfile(row: ProfileRow, history: MatchRow[]): PlayerProfile {
   };
 }
 
+async function computeGlobalRank(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string
+): Promise<{ globalRank: number | null; totalPlayers: number }> {
+  const { data } = await supabase
+    .from("leaderboard_entries")
+    .select("user_id")
+    .order("elo", { ascending: false })
+    .order("total_reps", { ascending: false })
+    .order("updated_at", { ascending: true });
+
+  if (!data || data.length === 0) {
+    return { globalRank: null, totalPlayers: 0 };
+  }
+  const idx = data.findIndex((row) => row.user_id === userId);
+  return {
+    globalRank: idx >= 0 ? idx + 1 : null,
+    totalPlayers: data.length,
+  };
+}
+
 export async function GET() {
   if (!isServerSupabaseConfigured()) {
     return NextResponse.json({ authenticated: false, profile: null });
@@ -134,19 +166,21 @@ export async function GET() {
   const { data: userData } = await supabase.auth.getUser();
   const user = userData.user;
 
-  const [{ data: profileRow }, { data: historyRows }] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select("*")
-      .eq("user_id", userId)
-      .maybeSingle(),
-    supabase
-      .from("match_history")
-      .select("*")
-      .eq("user_id", userId)
-      .order("played_at", { ascending: false })
-      .limit(40),
-  ]);
+  const [{ data: profileRow }, { data: historyRows }, rankInfo] =
+    await Promise.all([
+      supabase
+        .from("profiles")
+        .select("*")
+        .eq("user_id", userId)
+        .maybeSingle(),
+      supabase
+        .from("match_history")
+        .select("*")
+        .eq("user_id", userId)
+        .order("played_at", { ascending: false })
+        .limit(40),
+      computeGlobalRank(supabase, userId),
+    ]);
 
   const authUser = {
     id: userId,
@@ -166,8 +200,14 @@ export async function GET() {
     authenticated: true,
     user: authUser,
     profile: profileRow
-      ? mapRowToProfile(profileRow as ProfileRow, (historyRows as MatchRow[]) ?? [])
+      ? mapRowToProfile(
+          profileRow as ProfileRow,
+          (historyRows as MatchRow[]) ?? []
+        )
       : null,
+    globalRank: rankInfo.globalRank,
+    totalPlayers: rankInfo.totalPlayers,
+    emailConfigured: Boolean(process.env.RESEND_API_KEY),
   });
 }
 
@@ -183,6 +223,9 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const { data: userData } = await supabase.auth.getUser();
+  const verifiedEmail = userData.user?.email ?? null;
+
   try {
     const body = (await req.json()) as {
       profile?: PlayerProfile;
@@ -190,11 +233,14 @@ export async function PUT(req: NextRequest) {
     };
     const p = body.profile;
     if (!p) {
-      return NextResponse.json({ error: "Missing profile payload" }, { status: 400 });
+      return NextResponse.json(
+        { error: "Missing profile payload" },
+        { status: 400 }
+      );
     }
 
     const safeName = (p.name || "Athlete").trim().slice(0, 22) || "Athlete";
-    const safeElo = Math.max(400, Math.min(4000, Math.round(p.elo || 1120)));
+    const safeElo = Math.max(400, Math.min(4000, Math.round(p.elo || 1000)));
     const safeXp = Math.max(0, Math.round(p.xp || 0));
     const safeCoins = Math.max(0, Math.round(p.coins || 0));
     const safeLevel = computeLevelFromXp(safeXp).level;
@@ -211,16 +257,22 @@ export async function PUT(req: NextRequest) {
       {
         user_id: userId,
         display_name: safeName,
+        email: verifiedEmail,
         avatar_url: safeAvatarUrl,
         avatar_color: p.avatarColor || "#C8FF00",
         elo: safeElo,
         xp: safeXp,
         level: safeLevel,
         coins: safeCoins,
-        streak_days: Math.max(0, Math.round(p.streakDays || 1)),
+        streak_days: Math.max(0, Math.round(p.streakDays || 0)),
         last_active_date: p.lastActiveDate || getTodayKey(),
-        streak_claims: Array.isArray(p.streakClaims) ? p.streakClaims.slice(-30) : [],
-        streak_cycle_day: Math.max(1, Math.min(7, Math.round(p.streakCycleDay || 1))),
+        streak_claims: Array.isArray(p.streakClaims)
+          ? p.streakClaims.slice(-30)
+          : [],
+        streak_cycle_day: Math.max(
+          1,
+          Math.min(7, Math.round(p.streakCycleDay || 1))
+        ),
         selected_theme_id: p.selectedThemeId || "volt",
         unlocked_theme_ids: Array.isArray(p.unlockedThemeIds)
           ? p.unlockedThemeIds
@@ -234,6 +286,10 @@ export async function PUT(req: NextRequest) {
           : [],
         sensitivity: safeSensitivity,
         sound_enabled: p.soundEnabled !== false,
+        email_notifications_enabled: p.emailPrefs?.enabled !== false,
+        notify_streak_risk: p.emailPrefs?.streakRisk !== false,
+        notify_daily_events: p.emailPrefs?.dailyEvents !== false,
+        notify_missed_points: p.emailPrefs?.missedPoints !== false,
         stats: p.stats ?? {},
         daily_date: p.dailyDate || getTodayKey(),
         daily_progress: p.dailyProgress ?? {},
@@ -245,10 +301,12 @@ export async function PUT(req: NextRequest) {
     );
 
     if (profileError) {
-      return NextResponse.json({ error: profileError.message }, { status: 500 });
+      return NextResponse.json(
+        { error: profileError.message },
+        { status: 500 }
+      );
     }
 
-    // Sync match history entries (either single new match or initial guest migration batch)
     const matchesToInsert = body.newMatch
       ? [body.newMatch]
       : (p.matchHistory ?? []).slice(0, 20);
@@ -279,7 +337,6 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    // Sync public non-PII leaderboard row
     const titleObj = ARENA_TITLES.find((t) => t.id === p.selectedTitleId);
     await supabase.from("leaderboard_entries").upsert(
       {
@@ -300,8 +357,16 @@ export async function PUT(req: NextRequest) {
       { onConflict: "user_id" }
     );
 
-    return NextResponse.json({ ok: true });
+    const rankInfo = await computeGlobalRank(supabase, userId);
+    return NextResponse.json({
+      ok: true,
+      globalRank: rankInfo.globalRank,
+      totalPlayers: rankInfo.totalPlayers,
+    });
   } catch {
-    return NextResponse.json({ error: "Failed to save profile" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Failed to save profile" },
+      { status: 500 }
+    );
   }
 }

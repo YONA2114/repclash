@@ -248,6 +248,13 @@ export interface PlayerStats {
   trainingMinutes: number;
 }
 
+export interface EmailPreferences {
+  enabled: boolean;
+  streakRisk: boolean;
+  dailyEvents: boolean;
+  missedPoints: boolean;
+}
+
 export interface PlayerProfile {
   playerId: string;
   name: string;
@@ -268,6 +275,7 @@ export interface PlayerProfile {
   unlockedBadgeIds: string[];
   sensitivity: SensitivityLevel;
   soundEnabled: boolean;
+  emailPrefs: EmailPreferences;
   stats: PlayerStats;
   dailyDate: string;
   dailyProgress: Record<string, ChallengeProgressEntry>;
@@ -283,6 +291,7 @@ export interface LeaderboardEntry {
   avatarUrl?: string | null;
   title: string;
   tier: RankTier;
+  globalRank?: number;
   elo: number;
   wins: number;
   matches: number;
