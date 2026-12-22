@@ -10,6 +10,7 @@ import {
   Play,
   RefreshCw,
   Square,
+  SwitchCamera,
   Zap,
 } from "lucide-react";
 import { CATEGORIES } from "@/lib/catalog";
@@ -60,6 +61,7 @@ export function PoseViewport({
     "idle" | "loading" | "ready" | "error"
   >("idle");
   const [camError, setCamError] = useState<string>("");
+  const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
   const [mirror, setMirror] = useState(true);
   const [autoDemo, setAutoDemo] = useState(false);
   const [demoHold, setDemoHold] = useState(false);
@@ -151,7 +153,7 @@ export function PoseViewport({
     }
   }, []);
 
-  const startCamera = useCallback(async () => {
+  const startCamera = useCallback(async (requestedFacing: "user" | "environment" = facingMode) => {
     setCamStatus("loading");
     setCamError("");
     try {
@@ -160,7 +162,7 @@ export function PoseViewport({
       }
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
-          facingMode: "user",
+          facingMode: requestedFacing,
           width: { ideal: 960 },
           height: { ideal: 720 },
         },
@@ -182,13 +184,20 @@ export function PoseViewport({
       setCamError(msg);
       setCamStatus("error");
     }
-  }, [stopCamera]);
+  }, [stopCamera, facingMode]);
+
+  const flipFacingMode = useCallback(() => {
+    const next = facingMode === "user" ? "environment" : "user";
+    stopCamera();
+    setFacingMode(next);
+    setMirror(next === "user");
+  }, [facingMode, stopCamera]);
 
   // Camera lifecycle
   useEffect(() => {
     if (source === "camera") {
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      void startCamera();
+      void startCamera(facingMode);
     } else {
       stopCamera();
       setCamStatus("idle");
@@ -196,7 +205,27 @@ export function PoseViewport({
     return () => {
       stopCamera();
     };
-  }, [source, startCamera, stopCamera]);
+  }, [source, facingMode, startCamera, stopCamera]);
+
+  // Keep mobile screen awake while active
+  useEffect(() => {
+    if (!active || typeof navigator === "undefined" || !("wakeLock" in navigator)) {
+      return;
+    }
+    let sentinel: { release: () => Promise<void> } | null = null;
+    const wl = navigator as unknown as {
+      wakeLock: { request: (type: "screen") => Promise<{ release: () => Promise<void> }> };
+    };
+    wl.wakeLock
+      .request("screen")
+      .then((s) => {
+        sentinel = s;
+      })
+      .catch(() => {});
+    return () => {
+      if (sentinel) void sentinel.release().catch(() => {});
+    };
+  }, [active]);
 
   // Keyboard bindings for Demo Simulator (Space or ArrowDown)
   useEffect(() => {
@@ -416,7 +445,7 @@ export function PoseViewport({
   return (
     <div className="flex flex-col gap-3">
       {/* Main Viewport Stage */}
-      <div className="relative aspect-[4/3] sm:aspect-[16/10] w-full overflow-hidden rounded-3xl border border-white/[0.1] bg-[#09090B] shadow-2xl">
+      <div className="relative aspect-[3/4] sm:aspect-[16/10] w-full overflow-hidden rounded-3xl border border-white/[0.1] bg-[#09090B] shadow-2xl">
         {/* Video element */}
         <video
           ref={videoRef}
@@ -525,14 +554,26 @@ export function PoseViewport({
 
           <div className="pointer-events-auto flex items-center gap-1.5">
             {source === "camera" && (
-              <button
-                type="button"
-                onClick={() => setMirror((m) => !m)}
-                title="Flip camera mirror"
-                className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#09090B]/80 text-zinc-200 hover:border-white/30 backdrop-blur-md"
-              >
-                <FlipHorizontal className="h-3.5 w-3.5" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={flipFacingMode}
+                  title="Switch front/rear camera"
+                  aria-label="Switch front or rear camera"
+                  className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#09090B]/80 text-zinc-200 hover:border-white/30 backdrop-blur-md"
+                >
+                  <SwitchCamera className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMirror((m) => !m)}
+                  title="Flip camera mirror"
+                  aria-label="Flip camera mirror"
+                  className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#09090B]/80 text-zinc-200 hover:border-white/30 backdrop-blur-md"
+                >
+                  <FlipHorizontal className="h-3.5 w-3.5" />
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -688,13 +729,17 @@ export function PoseViewport({
 
             <button
               type="button"
-              onMouseDown={() => setDemoHold(true)}
-              onMouseUp={() => setDemoHold(false)}
-              onMouseLeave={() => setDemoHold(false)}
-              onTouchStart={() => setDemoHold(true)}
-              onTouchEnd={() => setDemoHold(false)}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                setDemoHold(true);
+              }}
+              onPointerUp={() => setDemoHold(false)}
+              onPointerCancel={() => setDemoHold(false)}
+              onPointerLeave={() => setDemoHold(false)}
+              onContextMenu={(e) => e.preventDefault()}
               disabled={!active}
-              className="rounded-xl bg-[#C8FF00] px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-[#09090B] select-none active:scale-95 disabled:opacity-40 transition"
+              style={{ touchAction: "none" }}
+              className="rounded-xl bg-[#C8FF00] px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#09090B] select-none active:scale-95 disabled:opacity-40 transition"
             >
               Hold Rep
             </button>

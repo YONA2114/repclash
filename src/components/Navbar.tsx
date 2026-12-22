@@ -44,17 +44,17 @@ export function Navbar() {
 
   return (
     <>
-      <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#09090B]/85 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
-          <Link href="/" className="flex items-center gap-2.5 shrink-0 group">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#C8FF00] text-[#09090B] shadow-[0_0_20px_rgba(200,255,0,0.3)] transition-transform group-hover:scale-105">
-              <Zap className="h-5 w-5 fill-current stroke-[2.2]" />
+      <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#09090B]/90 backdrop-blur-xl pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto flex h-14 sm:h-16 max-w-7xl items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6">
+          <Link href="/" className="flex items-center gap-2 shrink-0 group">
+            <div className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl bg-[#C8FF00] text-[#09090B] shadow-[0_0_20px_rgba(200,255,0,0.3)] transition-transform group-hover:scale-105">
+              <Zap className="h-4.5 w-4.5 sm:h-5 sm:w-5 fill-current stroke-[2.2]" />
             </div>
             <div className="flex flex-col leading-none">
-              <span className="font-display text-2xl font-extrabold tracking-wide text-white">
+              <span className="font-display text-xl sm:text-2xl font-extrabold tracking-wide text-white">
                 REP<span className="text-[#C8FF00]">CLASH</span>
               </span>
-              <span className="text-[10px] font-mono uppercase tracking-[0.18em] text-zinc-400">
+              <span className="hidden sm:block text-[10px] font-mono uppercase tracking-[0.18em] text-zinc-400">
                 Motion Arena
               </span>
             </div>
@@ -161,7 +161,7 @@ export function Navbar() {
       </header>
 
       {/* Mobile bottom navigation */}
-      <nav className="fixed bottom-0 inset-x-0 z-40 flex md:hidden items-center justify-around border-t border-white/[0.08] bg-[#09090B]/95 px-2 py-2 backdrop-blur-xl">
+      <nav className="fixed bottom-0 inset-x-0 z-40 flex md:hidden items-center justify-around border-t border-white/[0.08] bg-[#09090B]/95 px-1.5 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] backdrop-blur-xl">
         {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
           const active =
             href === "/" ? pathname === "/" : pathname.startsWith(href);

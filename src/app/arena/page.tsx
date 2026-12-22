@@ -504,8 +504,8 @@ function ArenaContent() {
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 pt-4 space-y-4">
       {/* Top Battle Scoreboard HUD */}
-      <div className="rounded-3xl border border-white/[0.1] bg-[#111114] p-4 shadow-2xl">
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
+      <div className="rounded-2xl sm:rounded-3xl border border-white/[0.1] bg-[#111114] p-3 sm:p-4 shadow-2xl">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-4">
           {/* Player side */}
           <div className="flex items-center gap-3 min-w-0">
             <div className="hidden sm:flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#C8FF00] text-[#09090B] font-display font-extrabold text-lg">

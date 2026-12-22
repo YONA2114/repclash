@@ -22,6 +22,7 @@ import {
   MODE_LIST,
 } from "@/lib/catalog";
 import { getCountdownToMidnight, getDailyChallenges, getTodayKey } from "@/lib/challenges";
+import { InstallAppPrompt } from "@/components/InstallAppPrompt";
 import { HeroMannequin } from "@/components/HeroMannequin";
 import { usePlayer } from "@/components/PlayerProvider";
 import type { BattleModeId, CategoryId } from "@/types/game";
@@ -48,16 +49,17 @@ export default function HomePage() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 sm:px-6 pt-8 sm:pt-12 space-y-12">
+    <div className="mx-auto max-w-7xl px-3.5 sm:px-6 pt-5 sm:pt-12 space-y-8 sm:space-y-12">
+      <InstallAppPrompt />
       {/* HERO */}
-      <section className="grid gap-10 lg:grid-cols-[1.15fr_0.95fr] items-center">
+      <section className="grid gap-8 lg:gap-10 lg:grid-cols-[1.15fr_0.95fr] items-center">
         <div>
-          <div className="inline-flex items-center gap-2 rounded-full border border-[#C8FF00]/30 bg-[#C8FF00]/10 px-3.5 py-1 text-[11px] font-mono uppercase tracking-[0.18em] text-[#C8FF00]">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#C8FF00]/30 bg-[#C8FF00]/10 px-3 py-1 text-[10px] sm:text-[11px] font-mono uppercase tracking-[0.16em] text-[#C8FF00]">
             <Camera className="h-3.5 w-3.5" />
             Real-Time AI Squat & Sit-Up Arena
           </div>
 
-          <h1 className="mt-5 font-display text-6xl sm:text-7xl lg:text-[84px] font-extrabold uppercase tracking-tight leading-[0.9] text-white">
+          <h1 className="mt-4 sm:mt-5 font-display text-5xl sm:text-7xl lg:text-[84px] font-extrabold uppercase tracking-tight leading-[0.92] text-white">
             Turn Every Rep
             <br />
             Into A <span className="text-[#C8FF00]">Battle.</span>

@@ -33,6 +33,13 @@ body {
   background-color: var(--bg-obsidian);
   color: var(--text-primary);
   overflow-x: hidden;
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+a {
+  touch-action: manipulation;
 }
 
 body {
@@ -40,6 +47,12 @@ body {
     radial-gradient(ellipse 80% 45% at 50% -10%, rgba(200, 255, 0, 0.09), transparent 65%),
     radial-gradient(ellipse 55% 40% at 92% 18%, rgba(0, 216, 255, 0.05), transparent 60%);
   background-attachment: fixed;
+}
+
+@media (max-width: 768px) {
+  body {
+    background-attachment: scroll;
+  }
 }
 
 .arena-grid {
