@@ -81,6 +81,12 @@ export const sfx = {
     playTone(320, 0.2, "sawtooth", 0.06, 0, 220);
     playTone(210, 0.35, "triangle", 0.08, 0.16, 150);
   },
+  draw(enabled: boolean) {
+    if (!enabled) return;
+    playTone(440, 0.18, "triangle", 0.09, 0);
+    playTone(440, 0.28, "sine", 0.1, 0.16);
+    playTone(554.37, 0.28, "sine", 0.08, 0.16);
+  },
   claim(enabled: boolean) {
     if (!enabled) return;
     playTone(698.46, 0.1, "sine", 0.11, 0);

@@ -150,6 +150,7 @@ function ArenaContent() {
 
       if (resOutcome === "WIN") sfx.victory(profile.soundEnabled);
       else if (resOutcome === "LOSS") sfx.defeat(profile.soundEnabled);
+      else sfx.draw(profile.soundEnabled);
 
       const summary = recordMatchResult({
         category: currentRoom.category,
@@ -187,7 +188,7 @@ function ArenaContent() {
             ? "Outscored by opponent"
             : resOutcome === "WIN"
               ? "Victory achieved"
-              : "Dead-heat tie score";
+              : "Tie match — both athletes finished level";
       }
 
       setResultSummary({
@@ -518,15 +519,27 @@ function ArenaContent() {
             raceHitAtRef.current = now;
           } else if (now - raceHitAtRef.current >= 1500) {
             raceFallbackRef.current = true;
-            const outcome: "WIN" | "LOSS" = meHit && (!oppHit || myRepsNow >= oppRepsNow)
-              ? "WIN"
-              : "LOSS";
+            const myScoreNow = snapRef.current?.weightedScore ?? 0;
+            const oppScoreNow = opp?.score ?? 0;
+            let outcome: "WIN" | "LOSS" | "DRAW";
+            if (meHit && oppHit && myRepsNow === oppRepsNow && myScoreNow === oppScoreNow) {
+              outcome = "DRAW";
+            } else if (
+              meHit &&
+              (!oppHit || myRepsNow > oppRepsNow || (myRepsNow === oppRepsNow && myScoreNow > oppScoreNow))
+            ) {
+              outcome = "WIN";
+            } else {
+              outcome = "LOSS";
+            }
             finalizeMatch(current, {
               result: outcome,
               reason:
-                outcome === "WIN"
-                  ? `Reached ${current.targetReps} reps first`
-                  : `Opponent reached ${current.targetReps} reps first`,
+                outcome === "DRAW"
+                  ? `Tie match — both hit ${current.targetReps} reps`
+                  : outcome === "WIN"
+                    ? `Reached ${current.targetReps} reps first`
+                    : `Opponent reached ${current.targetReps} reps first`,
             });
           }
         }

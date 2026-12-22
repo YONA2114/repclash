@@ -233,8 +233,13 @@ export function advanceRoomState(room: MatchRoom, now = Date.now()): MatchRoom {
 
     // Check endurance elimination
     if (room.mode === "endurance") {
-      const failed = room.players.find((p) => p.failedEndurance);
-      if (failed) {
+      const failedPlayers = room.players.filter((p) => p.failedEndurance);
+      if (failedPlayers.length >= 2) {
+        finishRoom(room, null, "Tie match — both missed pace clock", now);
+        return room;
+      }
+      if (failedPlayers.length === 1) {
+        const failed = failedPlayers[0];
         const other = room.players.find((p) => p.playerId !== failed.playerId);
         finishRoom(room, other?.playerId ?? null, "Outlasted opponent pace", now);
         return room;
@@ -255,11 +260,19 @@ export function advanceRoomState(room: MatchRoom, now = Date.now()): MatchRoom {
 
     // Check target race completion
     if (room.mode === "race" && room.targetReps) {
-      const hit = room.players
+      const hitters = room.players
         .filter((p) => p.totalReps >= (room.targetReps ?? 999))
-        .sort((a, b) => b.totalReps - a.totalReps || b.score - a.score)[0];
-      if (hit) {
-        finishRoom(room, hit.playerId, `Reached ${room.targetReps} reps first`, now);
+        .sort((a, b) => b.totalReps - a.totalReps || b.score - a.score);
+      if (
+        hitters.length >= 2 &&
+        hitters[0].totalReps === hitters[1].totalReps &&
+        hitters[0].score === hitters[1].score
+      ) {
+        finishRoom(room, null, `Tie match — both hit ${room.targetReps} reps`, now);
+        return room;
+      }
+      if (hitters[0]) {
+        finishRoom(room, hitters[0].playerId, `Reached ${room.targetReps} reps first`, now);
         return room;
       }
     }
@@ -274,7 +287,7 @@ export function advanceRoomState(room: MatchRoom, now = Date.now()): MatchRoom {
         sorted[0].score === sorted[1].score &&
         sorted[0].totalReps === sorted[1].totalReps
       ) {
-        finishRoom(room, null, "Dead-heat tie score", now);
+        finishRoom(room, null, "Tie match — equal score", now);
       } else {
         finishRoom(room, sorted[0]?.playerId ?? null, "Time expired", now);
       }

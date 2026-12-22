@@ -7,6 +7,7 @@ import {
   Home,
   LayoutGrid,
   RefreshCw,
+  Scale,
   Shield,
   Skull,
   Target,
@@ -74,17 +75,20 @@ export function MatchResultsModal({
     result === "WIN"
       ? "VICTORY"
       : result === "DRAW"
-        ? "DEAD HEAT"
+        ? "TIE MATCH"
         : "DEFEATED";
 
   const subMessage =
     result === "WIN"
       ? reason
       : result === "DRAW"
-        ? reason
+        ? !reason || reason === "Time expired" || reason === "Dead-heat tie score"
+          ? "Dead-heat tie — both athletes finished level. Run a tiebreaker rematch!"
+          : reason
         : reason || "You lost this battle — recover and strike back.";
 
-  const BannerIcon = result === "LOSS" ? Skull : Trophy;
+  const BannerIcon =
+    result === "LOSS" ? Skull : result === "DRAW" ? Scale : Trophy;
 
   return (
     <div
@@ -95,7 +99,7 @@ export function MatchResultsModal({
             ? "radial-gradient(circle at 50% 35%, rgba(255,90,54,0.22), rgba(0,0,0,0.92) 70%)"
             : result === "WIN"
               ? "radial-gradient(circle at 50% 35%, rgba(200,255,0,0.16), rgba(0,0,0,0.9) 70%)"
-              : "rgba(0,0,0,0.86)",
+              : "radial-gradient(circle at 50% 35%, rgba(0,216,255,0.22), rgba(0,0,0,0.92) 70%)",
       }}
     >
       <div
@@ -131,17 +135,29 @@ export function MatchResultsModal({
             </div>
             <div
               className="font-display text-4xl font-extrabold tabular-nums"
-              style={{ color: result === "LOSS" ? "#e4e4e7" : "#C8FF00" }}
+              style={{
+                color:
+                  result === "DRAW"
+                    ? "#00D8FF"
+                    : result === "LOSS"
+                      ? "#e4e4e7"
+                      : "#C8FF00",
+              }}
             >
               {myScore.toLocaleString()}
             </div>
           </div>
-          <div className="font-display text-xl font-bold text-zinc-600">VS</div>
+          <div className="font-display text-xl font-bold text-zinc-600">
+            {result === "DRAW" ? "=" : "VS"}
+          </div>
           <div>
             <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 truncate">
               {opponentName}
             </div>
-            <div className="font-display text-4xl font-extrabold text-[#FF5A36] tabular-nums">
+            <div
+              className="font-display text-4xl font-extrabold tabular-nums"
+              style={{ color: result === "DRAW" ? "#00D8FF" : "#FF5A36" }}
+            >
               {opponentScore.toLocaleString()}
             </div>
           </div>
@@ -237,10 +253,18 @@ export function MatchResultsModal({
         <button
           type="button"
           onClick={onRematch}
-          className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#C8FF00] px-4 py-3.5 text-sm font-extrabold uppercase tracking-wider text-[#09090B] hover:bg-[#d7ff42] transition"
+          className={`mt-6 flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3.5 text-sm font-extrabold uppercase tracking-wider text-[#09090B] transition ${
+            result === "DRAW"
+              ? "bg-[#00D8FF] hover:bg-[#38e2ff]"
+              : "bg-[#C8FF00] hover:bg-[#d7ff42]"
+          }`}
         >
           <RefreshCw className="h-4 w-4" />
-          {result === "LOSS" ? "Try Again" : "Play Again"}
+          {result === "LOSS"
+            ? "Try Again"
+            : result === "DRAW"
+              ? "Rematch Tiebreaker"
+              : "Play Again"}
         </button>
 
         {/* Secondary Navigation Back to Arena Menu & Main Hub */}
