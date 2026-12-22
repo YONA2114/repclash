@@ -138,6 +138,16 @@ export function advanceRoomState(room: MatchRoom, now = Date.now()): MatchRoom {
     room.status = "active";
   }
 
+  // Allow forfeiting during either countdown or active battle
+  if (room.status === "countdown" || room.status === "active") {
+    const forfeited = room.players.find((p) => p.forfeited);
+    if (forfeited) {
+      const other = room.players.find((p) => p.playerId !== forfeited.playerId);
+      finishRoom(room, other?.playerId ?? null, "Opponent forfeited", now);
+      return room;
+    }
+  }
+
   if (room.status === "active" && room.startedAt) {
     const elapsedSec = Math.max(0, (now - room.startedAt) / 1000);
 
@@ -206,14 +216,6 @@ export function advanceRoomState(room: MatchRoom, now = Date.now()): MatchRoom {
       p.compactPose = quantizeCompactPose(synthesizePose(currentEx, depthWave));
       p.lastSeenAt = now;
       if (completedReps > 0) p.lastRepAt = now - Math.round(frac * effectiveInterval * 1000);
-    }
-
-    // Check forfeit
-    const forfeited = room.players.find((p) => p.forfeited);
-    if (forfeited) {
-      const other = room.players.find((p) => p.playerId !== forfeited.playerId);
-      finishRoom(room, other?.playerId ?? null, "Opponent forfeited", now);
-      return room;
     }
 
     // Check endurance elimination

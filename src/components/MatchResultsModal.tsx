@@ -1,7 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { Award, Coins, RefreshCw, Shield, Target, Trophy, Zap } from "lucide-react";
+import {
+  Award,
+  Coins,
+  Home,
+  LayoutGrid,
+  RefreshCw,
+  Shield,
+  Skull,
+  Target,
+  Trophy,
+  Zap,
+} from "lucide-react";
 import { ACHIEVEMENT_BADGES, CATEGORIES, MODES } from "@/lib/catalog";
 import type { BattleModeId, CategoryId } from "@/types/game";
 
@@ -62,30 +73,52 @@ export function MatchResultsModal({
       ? "VICTORY"
       : result === "DRAW"
         ? "DEAD HEAT"
-        : "DEFEAT";
+        : "DEFEATED";
+
+  const subMessage =
+    result === "WIN"
+      ? reason
+      : result === "DRAW"
+        ? reason
+        : reason || "You lost this battle — recover and strike back.";
+
+  const BannerIcon = result === "LOSS" ? Skull : Trophy;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md overflow-y-auto">
-      <div className="animate-slide-up w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl border border-white/[0.12] bg-[#111114] p-5 sm:p-7 shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md overflow-y-auto"
+      style={{
+        background:
+          result === "LOSS"
+            ? "radial-gradient(circle at 50% 35%, rgba(255,90,54,0.22), rgba(0,0,0,0.92) 70%)"
+            : result === "WIN"
+              ? "radial-gradient(circle at 50% 35%, rgba(200,255,0,0.16), rgba(0,0,0,0.9) 70%)"
+              : "rgba(0,0,0,0.86)",
+      }}
+    >
+      <div
+        className="animate-slide-up w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl border bg-[#111114] p-5 sm:p-7 shadow-2xl"
+        style={{ borderColor: `${bannerColor}55` }}
+      >
         <div className="text-center">
           <div
-            className="mx-auto mb-3 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-mono uppercase tracking-[0.18em]"
+            className="mx-auto mb-3 inline-flex items-center gap-2 rounded-full border px-3.5 py-1 text-[11px] font-mono uppercase tracking-[0.18em]"
             style={{
-              borderColor: `${bannerColor}55`,
-              backgroundColor: `${bannerColor}18`,
+              borderColor: `${bannerColor}66`,
+              backgroundColor: `${bannerColor}1f`,
               color: bannerColor,
             }}
           >
-            <Trophy className="h-3.5 w-3.5" />
+            <BannerIcon className="h-3.5 w-3.5" />
             {CATEGORIES[category].shortName} · {MODES[mode].shortName}
           </div>
           <h2
-            className="font-display text-6xl font-extrabold uppercase tracking-tight leading-none"
+            className="font-display text-6xl sm:text-7xl font-extrabold uppercase tracking-tight leading-none"
             style={{ color: bannerColor }}
           >
             {headline}
           </h2>
-          <p className="mt-1.5 text-sm text-zinc-400">{reason}</p>
+          <p className="mt-2 text-sm text-zinc-300">{subMessage}</p>
         </div>
 
         {/* Score vs Score */}
@@ -94,7 +127,10 @@ export function MatchResultsModal({
             <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
               You
             </div>
-            <div className="font-display text-4xl font-extrabold text-[#C8FF00] tabular-nums">
+            <div
+              className="font-display text-4xl font-extrabold tabular-nums"
+              style={{ color: result === "LOSS" ? "#e4e4e7" : "#C8FF00" }}
+            >
               {myScore.toLocaleString()}
             </div>
           </div>
@@ -115,25 +151,33 @@ export function MatchResultsModal({
             <div className="font-mono text-base font-bold text-white tabular-nums">
               {squats}
             </div>
-            <div className="text-[10px] uppercase tracking-wider text-zinc-500">Squats</div>
+            <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+              Squats
+            </div>
           </div>
           <div className="rounded-xl border border-white/[0.06] bg-[#09090B] py-2.5">
             <div className="font-mono text-base font-bold text-white tabular-nums">
               {situps}
             </div>
-            <div className="text-[10px] uppercase tracking-wider text-zinc-500">Sit-Ups</div>
+            <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+              Sit-Ups
+            </div>
           </div>
           <div className="rounded-xl border border-white/[0.06] bg-[#09090B] py-2.5">
             <div className="font-mono text-base font-bold text-[#00D8FF] tabular-nums">
               {avgFormPct}%
             </div>
-            <div className="text-[10px] uppercase tracking-wider text-zinc-500">Form</div>
+            <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+              Form
+            </div>
           </div>
           <div className="rounded-xl border border-white/[0.06] bg-[#09090B] py-2.5">
             <div className="font-mono text-base font-bold text-[#FACC15] tabular-nums">
               {bestCombo}x
             </div>
-            <div className="text-[10px] uppercase tracking-wider text-zinc-500">Combo</div>
+            <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+              Combo
+            </div>
           </div>
         </div>
 
@@ -179,27 +223,38 @@ export function MatchResultsModal({
           </div>
         )}
 
-        <div className="mt-6 grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            onClick={onRematch}
-            className="flex items-center justify-center gap-2 rounded-2xl bg-[#C8FF00] px-4 py-3 text-sm font-extrabold uppercase tracking-wider text-[#09090B] hover:bg-[#d7ff42] transition"
-          >
-            <RefreshCw className="h-4 w-4" />
-            Play Again
-          </button>
+        {/* Primary Action */}
+        <button
+          type="button"
+          onClick={onRematch}
+          className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#C8FF00] px-4 py-3.5 text-sm font-extrabold uppercase tracking-wider text-[#09090B] hover:bg-[#d7ff42] transition"
+        >
+          <RefreshCw className="h-4 w-4" />
+          {result === "LOSS" ? "Try Again" : "Play Again"}
+        </button>
+
+        {/* Secondary Navigation Back to Arena Menu & Main Hub */}
+        <div className="mt-2.5 grid grid-cols-2 gap-2.5">
           <button
             type="button"
             onClick={onNewLobby}
-            className="rounded-2xl border border-white/15 bg-white/[0.04] px-4 py-3 text-sm font-bold uppercase tracking-wider text-white hover:bg-white/[0.08] transition"
+            className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/[0.04] px-3 py-3 text-xs font-bold uppercase tracking-wider text-white hover:bg-white/[0.08] transition"
           >
-            Change Mode
+            <LayoutGrid className="h-3.5 w-3.5" />
+            Arena Menu
           </button>
+          <Link
+            href="/"
+            className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/[0.04] px-3 py-3 text-xs font-bold uppercase tracking-wider text-white hover:bg-white/[0.08] transition"
+          >
+            <Home className="h-3.5 w-3.5" />
+            Main Menu
+          </Link>
         </div>
 
         <Link
           href="/challenges"
-          className="mt-3 flex items-center justify-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-[#C8FF00] transition"
+          className="mt-3.5 flex items-center justify-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-[#C8FF00] transition"
         >
           <Target className="h-3.5 w-3.5" />
           Check Daily Challenge Progress & Claim Rewards
