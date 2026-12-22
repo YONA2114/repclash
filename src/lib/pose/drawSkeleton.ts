@@ -176,11 +176,25 @@ export function drawPlayerSkeleton(
       ctx.setLineDash([]);
     }
 
-    // Chest sternum tracking ring + vertical label
+    // Chest sternum tracking ring + vertical drop guide to floor baseline + label
     if (shoulderMid) {
       const cx = toX(shoulderMid.x);
       const cy = toY(shoulderMid.y);
       const chestColor = options.depthPct >= 75 ? "#00D8FF" : "#FACC15";
+      if (visibleWrists.length > 0) {
+        const floorY =
+          visibleWrists.reduce((acc, w) => acc + toY(w.y), 0) / visibleWrists.length;
+        ctx.strokeStyle = chestColor;
+        ctx.globalAlpha = 0.45;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(cx, cy + Math.max(10, width * 0.016));
+        ctx.lineTo(cx, floorY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+      }
       ctx.beginPath();
       ctx.arc(cx, cy, Math.max(10, width * 0.016), 0, Math.PI * 2);
       ctx.strokeStyle = chestColor;

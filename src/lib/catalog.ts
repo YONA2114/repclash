@@ -42,7 +42,7 @@ export const CATEGORIES: Record<CategoryId, CategoryMeta> = {
     accentMuted: "rgba(16, 185, 129, 0.14)",
     exercises: ["pushup"],
     raceTarget: 20,
-    setupTip: "Place camera low to your side or angled 45° so wrists, elbows, shoulders, and hips stay visible.",
+    setupTip: "Prop your phone low directly in front of you facing your chest & hands. Keep both hands, elbows, shoulders, and head visible.",
   },
   hybrid: {
     id: "hybrid",

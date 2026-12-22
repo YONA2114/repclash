@@ -727,7 +727,7 @@ export function PoseViewport({
               label: "Body",
               ok: hud.pushupTelemetry.bodyOk,
               detail: hud.pushupTelemetry.bodyOk
-                ? `${hud.pushupTelemetry.plankAngleDeg}° plank`
+                ? "Front plank"
                 : "Get flat",
             },
           ].map((part) => (

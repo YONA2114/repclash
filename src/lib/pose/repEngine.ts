@@ -464,6 +464,11 @@ export class RepEngine {
         const hasAnkle = leftSquatOk || rightSquatOk;
         const handsBelowShoulders =
           pushupArmsOk && refWrist.y - refShoulder.y > 0.08;
+        const frontPlankShape =
+          leftPushupOk &&
+          rightPushupOk &&
+          Math.abs(lw.x - rw.x) > Math.abs(ls.x - rs.x) * 0.75 &&
+          (refHip.y - refShoulder.y < Math.max(0.14, Math.abs(ls.x - rs.x) * 0.9));
         const legsHorizontalFloor =
           situpBodyOk &&
           (refKnee.y <= refHip.y + 0.04 ||
@@ -477,8 +482,7 @@ export class RepEngine {
         if (
           pushupArmsOk &&
           handsBelowShoulders &&
-          torsoDeg < 52 &&
-          (!situpBodyOk || hipDeg > 132)
+          (frontPlankShape || (torsoDeg < 52 && (!situpBodyOk || hipDeg > 132)))
         ) {
           this.freeformMode = "pushup";
         } else if (legsHorizontalFloor || torsoHorizontal) {
@@ -696,21 +700,40 @@ export class RepEngine {
               ? rw.y
               : shoulderMidY + 0.25;
 
-      // Measure dynamic arm length scale (shoulder->elbow + elbow->wrist) for camera distance invariance
-      let rawArmLen = 0.24;
-      if (leftPushupOk) {
-        const l1 = Math.hypot(le.x - ls.x, le.y - ls.y);
-        const l2 = Math.hypot(lw.x - le.x, lw.y - le.y);
-        rawArmLen = l1 + l2;
+      // Front-view scale metrics: shoulder span & hand spread (foreshortening-safe!)
+      const shoulderWidth =
+        isVisible(ls, 0.35) && isVisible(rs, 0.35)
+          ? Math.max(0.08, Math.hypot(rs.x - ls.x, rs.y - ls.y))
+          : 0.22;
+      const handSpread =
+        leftPushupOk && rightPushupOk
+          ? Math.abs(rw.x - lw.x)
+          : shoulderWidth;
+      const handsSpreadOk = !(leftPushupOk && rightPushupOk) || handSpread >= shoulderWidth * 0.65;
+
+      // Measure dynamic arm length scale (average of visible arms) for camera distance invariance
+      let rawArmLen = 0.28;
+      if (leftPushupOk && rightPushupOk) {
+        const lLen =
+          Math.hypot(le.x - ls.x, le.y - ls.y) +
+          Math.hypot(lw.x - le.x, lw.y - le.y);
+        const rLen =
+          Math.hypot(re.x - rs.x, re.y - rs.y) +
+          Math.hypot(rw.x - re.x, rw.y - re.y);
+        rawArmLen = (lLen + rLen) / 2;
+      } else if (leftPushupOk) {
+        rawArmLen =
+          Math.hypot(le.x - ls.x, le.y - ls.y) +
+          Math.hypot(lw.x - le.x, lw.y - le.y);
       } else if (rightPushupOk) {
-        const l1 = Math.hypot(re.x - rs.x, re.y - rs.y);
-        const l2 = Math.hypot(rw.x - re.x, rw.y - re.y);
-        rawArmLen = l1 + l2;
+        rawArmLen =
+          Math.hypot(re.x - rs.x, re.y - rs.y) +
+          Math.hypot(rw.x - re.x, rw.y - re.y);
       }
-      const armScale = clamp(smoothValue(this.pushupArmScale, rawArmLen, 0.15), 0.10, 0.45);
+      const armScale = clamp(smoothValue(this.pushupArmScale, rawArmLen, 0.15), 0.12, 0.55);
       this.pushupArmScale = armScale;
 
-      // Plank posture checks (rejects standing upright even if ankles are cropped)
+      // Front-view plank posture check (uses shoulder-width ratio, ignores foreshortened torsoDeg!)
       const refHipP = isVisible(lh) ? lh : isVisible(rh) ? rh : null;
       const refShoulderP = isVisible(ls) ? ls : isVisible(rs) ? rs : null;
       const refAnkleP = isVisible(la) ? la : isVisible(ra) ? ra : null;
@@ -718,12 +741,14 @@ export class RepEngine {
         (refHipP !== null &&
           refShoulderP !== null &&
           refAnkleP !== null &&
-          torsoDeg >= 60 &&
-          refHipP.y - refShoulderP.y > 0.22 &&
-          refAnkleP.y - refHipP.y > 0.16) ||
-        (hipsVisible && chestVisible && torsoDeg >= 62 && hipMidY - shoulderMidY > 0.16);
+          refHipP.y - refShoulderP.y > shoulderWidth * 1.15 &&
+          refAnkleP.y - refHipP.y > shoulderWidth * 0.9) ||
+        (hipsVisible &&
+          chestVisible &&
+          torsoDeg >= 68 &&
+          hipMidY - shoulderMidY > Math.max(0.18, shoulderWidth * 1.25));
 
-      // Compute straight plank alignment (shoulder -> hip -> ankle) when visible
+      // Compute straight body alignment / perspective angle when visible
       let plankAngleDeg = Math.round(torsoDeg);
       if (refShoulderP && refHipP && refAnkleP) {
         plankAngleDeg = Math.round(angleBetween(refShoulderP, refHipP, refAnkleP));
@@ -764,7 +789,7 @@ export class RepEngine {
           ? Math.abs(wristMidY - this.pushupAnchorWristY) / armScale
           : 0;
 
-      const handsPlanted = pushupArmsOk && wristDriftRatio <= 0.48;
+      const handsPlanted = pushupArmsOk && handsSpreadOk && wristDriftRatio <= 0.48;
       const headBobOnly =
         headDropRatio >= th.pushupMinHeadDrop + 0.05 &&
         chestDropRatio < th.pushupGoodChestDrop * 0.55 &&
@@ -809,12 +834,12 @@ export class RepEngine {
       depthPct = clamp(elbowDepthPct * 0.6 + chestDropPct * 0.4, 0, 100);
 
       if (!pushupArmsOk || !chestVisible) {
-        framingMessage = "Show hands, elbows, chest & head in plank";
-        this.currentFormCue = "Place camera low at your side or 45° front";
+        framingMessage = "Face camera — show both hands, elbows, chest & head";
+        this.currentFormCue = "Prop phone low in front of you facing your chest & hands";
         this.currentFormTone = "warn";
       } else if (standingUpright) {
-        framingMessage = "Drop into plank position to start";
-        this.currentFormCue = "Hold a flat plank — standing reps are ignored";
+        framingMessage = "Drop into front plank facing camera";
+        this.currentFormCue = "Hold a push-up plank — standing reps are ignored";
         this.currentFormTone = "warn";
       } else if (headBobOnly && allowCounting) {
         framingMessage = "BODY LOCKED · CHEST STATIONARY";
