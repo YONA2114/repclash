@@ -15,11 +15,14 @@ export type RepQuality = "PERFECT" | "GOOD" | "SHALLOW";
 export type ExercisePhase = "READY" | "UP" | "DOWN" | "HOLD" | "REP" | "REST";
 
 export type RankTier =
+  | "IRON"
   | "BRONZE"
   | "SILVER"
   | "GOLD"
   | "PLATINUM"
+  | "EMERALD"
   | "DIAMOND"
+  | "MASTER"
   | "APEX";
 
 export interface CategoryMeta {
@@ -85,11 +88,23 @@ export interface NormalizedPoint {
 }
 
 /**
- * Compact 12-joint pose packet sent to opponents during live battles (no video!).
- * Order: [nose, lShoulder, rShoulder, lElbow, rElbow, lHip, rHip, lKnee, rKnee, lAnkle, rAnkle, midHip]
+ * Compact 14-joint pose packet sent to opponents during live battles (no video!).
+ * Order: [nose, lShoulder, rShoulder, lElbow, rElbow, lHip, rHip, lKnee, rKnee, lAnkle, rAnkle, midHip, lWrist, rWrist]
  * Each coordinate quantized to 0..1000 integers, or -1 when low-visibility.
  */
 export type CompactPosePacket = number[];
+
+export interface PushupBodyStatus {
+  handsOk: boolean;
+  chestOk: boolean;
+  headOk: boolean;
+  bodyOk: boolean;
+  chestDropPct: number;
+  headDropPct: number;
+  handDriftPct: number;
+  headBobOnly: boolean;
+  plankAngleDeg: number;
+}
 
 export interface RepEvent {
   exercise: ExerciseKind;
@@ -129,6 +144,7 @@ export interface PoseEngineSnapshot {
   lastRep: RepEvent | null;
   compactPose: CompactPosePacket;
   sideDetected: "left" | "right" | "both" | "none";
+  pushupTelemetry?: PushupBodyStatus;
 }
 
 export interface MatchPlayerState {

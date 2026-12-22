@@ -34,6 +34,9 @@ interface MatchResultsModalProps {
   coinsEarned: number;
   xpEarned: number;
   eloDelta: number;
+  rankTier?: string;
+  rankMultiplier?: number;
+  rankedUp?: boolean;
   leveledUp: boolean;
   newLevel: number;
   unlockedBadges: string[];
@@ -58,6 +61,9 @@ export function MatchResultsModal({
   coinsEarned,
   xpEarned,
   eloDelta,
+  rankTier,
+  rankMultiplier,
+  rankedUp,
   leveledUp,
   newLevel,
   unlockedBadges,
@@ -222,14 +228,25 @@ export function MatchResultsModal({
           >
             <Shield className="h-4 w-4" />
             {eloDelta >= 0 ? `+${eloDelta}` : eloDelta} ELO
+            {rankMultiplier && rankMultiplier > 1 && eloDelta > 0 && (
+              <span className="rounded bg-[#00D8FF]/15 px-1.5 py-0.5 text-[10px] text-[#00D8FF]">
+                {rankMultiplier}x
+              </span>
+            )}
           </div>
           <div className="text-xs font-mono text-zinc-400">
             {perfectReps} perfect
           </div>
         </div>
 
-        {(leveledUp || unlockedBadges.length > 0) && (
+        {(leveledUp || rankedUp || unlockedBadges.length > 0) && (
           <div className="mt-3 flex flex-wrap gap-2">
+            {rankedUp && rankTier && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#00D8FF]/15 border border-[#00D8FF]/40 px-3 py-1 text-xs font-semibold text-[#00D8FF]">
+                <Trophy className="h-3 w-3" /> Rank Up · {rankTier}
+                {rankMultiplier ? ` (${rankMultiplier}x ELO)` : ""}
+              </span>
+            )}
             {leveledUp && (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C8FF00]/15 border border-[#C8FF00]/40 px-3 py-1 text-xs font-semibold text-[#C8FF00]">
                 <Zap className="h-3 w-3" /> Level Up · LVL {newLevel}

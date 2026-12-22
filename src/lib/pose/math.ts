@@ -31,13 +31,15 @@ export const COMPACT_INDICES = [
   LM.RIGHT_ANKLE,
 ] as const;
 
-// Connections within the 12-point compact skeleton (index 11 is midHip)
+// Connections within the 14-point compact skeleton (index 11 is midHip, 12=lWrist, 13=rWrist)
 export const COMPACT_BONES: [number, number][] = [
   [0, 1],
   [0, 2],
   [1, 2],
   [1, 3],
+  [3, 12],
   [2, 4],
+  [4, 13],
   [1, 5],
   [2, 6],
   [5, 6],
@@ -128,6 +130,17 @@ export function quantizeCompactPose(landmarks: NormalizedPoint[]): CompactPosePa
     );
   } else {
     out.push(-1, -1);
+  }
+  for (const wristIdx of [LM.LEFT_WRIST, LM.RIGHT_WRIST]) {
+    const w = landmarks[wristIdx];
+    if (!w || !isVisible(w, 0.3)) {
+      out.push(-1, -1);
+    } else {
+      out.push(
+        clamp(Math.round(w.x * 1000), 0, 1000),
+        clamp(Math.round(w.y * 1000), 0, 1000)
+      );
+    }
   }
   return out;
 }

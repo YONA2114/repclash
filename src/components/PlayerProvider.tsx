@@ -13,7 +13,9 @@ import confetti from "canvas-confetti";
 import {
   ACHIEVEMENT_BADGES,
   ARENA_TITLES,
+  computeEloDelta,
   computeLevelFromXp,
+  getRankInfo,
   MODES,
   SKELETON_THEMES,
 } from "@/lib/catalog";
@@ -86,6 +88,10 @@ interface MatchRewardSummary {
   coinsEarned: number;
   xpEarned: number;
   eloDelta: number;
+  newElo: number;
+  rankTier: string;
+  rankMultiplier: number;
+  rankedUp: boolean;
   leveledUp: boolean;
   newLevel: number;
   unlockedBadges: string[];
@@ -544,15 +550,22 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           sourceMult
       );
 
-      const k = payload.mode === "ranked" ? 32 : 12;
-      const expected =
-        1 / (1 + Math.pow(10, (payload.opponentElo - profile.elo) / 400));
-      const actual =
-        payload.result === "WIN" ? 1 : payload.result === "DRAW" ? 0.5 : 0;
-      const eloDelta = Math.round(k * (actual - expected));
+      const eloDelta = computeEloDelta({
+        playerElo: profile.elo,
+        opponentElo: payload.opponentElo,
+        mode: payload.mode,
+        result: payload.result,
+        avgFormPct: payload.avgFormPct,
+        source: payload.source,
+      });
 
-      let leveledUp = false;
-      let newLevel = profile.level;
+      const prevRank = getRankInfo(profile.elo);
+      const newElo = Math.max(500, profile.elo + eloDelta);
+      const nextRank = getRankInfo(newElo);
+      const rankedUp =
+        payload.result !== "LOSS" && nextRank.minElo > prevRank.minElo;
+      const newLevel = computeLevelFromXp(profile.xp + xpEarned).level;
+      const leveledUp = newLevel > profile.level;
       let unlockedBadges: string[] = [];
 
       const historyEntry: MatchHistoryEntry = {
@@ -582,8 +595,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         const weeklyDefs = getWeeklyChallenges(week);
         const nextXp = prev.xp + xpEarned;
         const lvl = computeLevelFromXp(nextXp).level;
-        leveledUp = lvl > prev.level;
-        newLevel = lvl;
 
         const nextWinStreak =
           payload.result === "WIN" ? prev.stats.winStreak + 1 : 0;
@@ -661,19 +672,23 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         return draft;
       }, historyEntry);
 
-      if (payload.result === "WIN" || leveledUp) {
+      if (payload.result === "WIN" || leveledUp || rankedUp) {
         fireCelebration();
       }
       return {
         coinsEarned,
         xpEarned,
         eloDelta,
+        newElo,
+        rankTier: nextRank.tier,
+        rankMultiplier: nextRank.eloMultiplier,
+        rankedUp,
         leveledUp,
         newLevel,
         unlockedBadges,
       };
     },
-    [commit, profile.elo, profile.level]
+    [commit, profile.elo, profile.level, profile.xp]
   );
 
   const claimChallenge = useCallback(

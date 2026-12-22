@@ -44,6 +44,9 @@ interface FinalResultState {
   coinsEarned: number;
   xpEarned: number;
   eloDelta: number;
+  rankTier: string;
+  rankMultiplier: number;
+  rankedUp: boolean;
   leveledUp: boolean;
   newLevel: number;
   unlockedBadges: string[];
@@ -999,6 +1002,9 @@ function ArenaContent() {
           coinsEarned={resultSummary.coinsEarned}
           xpEarned={resultSummary.xpEarned}
           eloDelta={resultSummary.eloDelta}
+          rankTier={resultSummary.rankTier}
+          rankMultiplier={resultSummary.rankMultiplier}
+          rankedUp={resultSummary.rankedUp}
           leveledUp={resultSummary.leveledUp}
           newLevel={resultSummary.newLevel}
           unlockedBadges={resultSummary.unlockedBadges}

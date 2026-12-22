@@ -97,6 +97,104 @@ export function drawPlayerSkeleton(
     ctx.stroke();
   }
 
+  // Extra full-body push-up visual guides: HANDS anchor baseline, CHEST ring, and BODY plank line
+  if (options.exercise === "pushup") {
+    const ls = landmarks[LM.LEFT_SHOULDER];
+    const rs = landmarks[LM.RIGHT_SHOULDER];
+    const lw = landmarks[LM.LEFT_WRIST];
+    const rw = landmarks[LM.RIGHT_WRIST];
+    const lh = landmarks[LM.LEFT_HIP];
+    const rh = landmarks[LM.RIGHT_HIP];
+    const la = landmarks[LM.LEFT_ANKLE];
+    const ra = landmarks[LM.RIGHT_ANKLE];
+
+    const shoulderMid =
+      isVisible(ls, 0.35) && isVisible(rs, 0.35)
+        ? { x: (ls.x + rs.x) / 2, y: (ls.y + rs.y) / 2 }
+        : isVisible(ls, 0.35)
+          ? ls
+          : isVisible(rs, 0.35)
+            ? rs
+            : null;
+    const hipMid =
+      isVisible(lh, 0.35) && isVisible(rh, 0.35)
+        ? { x: (lh.x + rh.x) / 2, y: (lh.y + rh.y) / 2 }
+        : isVisible(lh, 0.35)
+          ? lh
+          : isVisible(rh, 0.35)
+            ? rh
+            : null;
+    const ankleMid =
+      isVisible(la, 0.35) && isVisible(ra, 0.35)
+        ? { x: (la.x + ra.x) / 2, y: (la.y + ra.y) / 2 }
+        : isVisible(la, 0.35)
+          ? la
+          : isVisible(ra, 0.35)
+            ? ra
+            : null;
+
+    ctx.save();
+    ctx.shadowBlur = 0;
+
+    // Hands floor anchor line + dual glowing wrist pads
+    const visibleWrists = [lw, rw].filter((w) => isVisible(w, 0.35));
+    if (visibleWrists.length > 0) {
+      const floorY =
+        visibleWrists.reduce((acc, w) => acc + toY(w.y), 0) / visibleWrists.length;
+      ctx.strokeStyle = "rgba(16, 185, 129, 0.55)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(width * 0.08, floorY);
+      ctx.lineTo(width * 0.92, floorY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      for (const w of visibleWrists) {
+        const wx = toX(w.x);
+        const wy = toY(w.y);
+        ctx.beginPath();
+        ctx.arc(wx, wy, Math.max(9, width * 0.014), 0, Math.PI * 2);
+        ctx.strokeStyle = "#10B981";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      }
+    }
+
+    // Body plank line (chest -> hips -> ankles)
+    if (shoulderMid && hipMid) {
+      ctx.strokeStyle = options.depthPct >= 75 ? "#00D8FF" : "rgba(250, 204, 21, 0.65)";
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([8, 5]);
+      ctx.beginPath();
+      ctx.moveTo(toX(shoulderMid.x), toY(shoulderMid.y));
+      ctx.lineTo(toX(hipMid.x), toY(hipMid.y));
+      if (ankleMid) {
+        ctx.lineTo(toX(ankleMid.x), toY(ankleMid.y));
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Chest sternum tracking ring + vertical label
+    if (shoulderMid) {
+      const cx = toX(shoulderMid.x);
+      const cy = toY(shoulderMid.y);
+      const chestColor = options.depthPct >= 75 ? "#00D8FF" : "#FACC15";
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(10, width * 0.016), 0, Math.PI * 2);
+      ctx.strokeStyle = chestColor;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      ctx.font = `700 ${Math.max(10, Math.round(width * 0.014))}px "JetBrains Mono", monospace`;
+      ctx.fillStyle = chestColor;
+      ctx.fillText("CHEST", cx + 14, cy - 10);
+    }
+
+    ctx.restore();
+  }
+
   // Draw live angle callout badge next to tracked hinge joint (knee for squat, hip for situp, elbow for pushup)
   const hingeIdx =
     options.exercise === "squat"
@@ -212,7 +310,8 @@ export function drawCompactSkeleton(
 
   ctx.fillStyle = "#FFFFFF";
   ctx.shadowBlur = 4;
-  for (let i = 1; i <= 10; i++) {
+  for (let i = 1; i < pts.length; i++) {
+    if (i === 11) continue; // skip internal midHip helper
     const p = pts[i];
     if (!p) continue;
     ctx.beginPath();

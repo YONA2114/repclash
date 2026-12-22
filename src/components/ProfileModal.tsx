@@ -12,7 +12,7 @@ import {
   Trophy,
   X,
 } from "lucide-react";
-import { AVATAR_COLORS, getInitials, getRankInfo } from "@/lib/catalog";
+import { AVATAR_COLORS, getInitials, getNextRankInfo, getRankInfo } from "@/lib/catalog";
 import { usePlayer } from "@/components/PlayerProvider";
 import type { SensitivityLevel } from "@/types/game";
 
@@ -54,6 +54,10 @@ export function ProfileModal() {
 
   if (!profileModalOpen) return null;
   const rank = getRankInfo(profile.elo);
+  const nextRank = getNextRankInfo(profile.elo);
+  const rankPct = nextRank
+    ? Math.max(0, Math.min(100, Math.round(((profile.elo - rank.minElo) / Math.max(1, nextRank.minElo - rank.minElo)) * 100)))
+    : 100;
   const xpPct = Math.min(
     100,
     Math.round((levelInfo.currentLevelXp / Math.max(1, levelInfo.nextLevelXp)) * 100)
@@ -86,7 +90,7 @@ export function ProfileModal() {
               <p className="text-xs text-zinc-400 mt-1 flex items-center gap-2">
                 <span>{activeTitle.label}</span>
                 <span className="font-mono font-semibold" style={{ color: rank.color }}>
-                  {rank.tier} · {profile.elo}
+                  {rank.tier} · {profile.elo} ({rank.eloMultiplier}x ELO)
                 </span>
               </p>
             </div>
@@ -161,6 +165,22 @@ export function ProfileModal() {
               style={{ width: `${xpPct}%` }}
             />
           </div>
+          {nextRank && (
+            <div className="mt-2.5">
+              <div className="flex justify-between text-[10px] font-mono text-zinc-400 mb-1">
+                <span style={{ color: rank.color }}>{rank.tier} ({rank.eloMultiplier}x)</span>
+                <span>
+                  Next: <span style={{ color: nextRank.color }}>{nextRank.tier} ({nextRank.eloMultiplier}x)</span> · {nextRank.minElo - profile.elo} ELO
+                </span>
+              </div>
+              <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{ width: `${rankPct}%`, backgroundColor: rank.color }}
+                />
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-4 gap-1.5 mt-3 text-center">
             <div>
               <div className="font-mono text-sm font-bold text-white tabular-nums">

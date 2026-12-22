@@ -3,7 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Camera, Cpu, History, LogIn, Trophy, Users } from "lucide-react";
-import { CATEGORIES, getInitials, getRankInfo, MODES } from "@/lib/catalog";
+import {
+  CATEGORIES,
+  getInitials,
+  getNextRankInfo,
+  getRankInfo,
+  MODES,
+  RANK_TIERS,
+} from "@/lib/catalog";
 import { usePlayer } from "@/components/PlayerProvider";
 import type { LeaderboardEntry } from "@/types/game";
 
@@ -237,6 +244,86 @@ export default function LeaderboardPage() {
           </tbody>
         </table>
       </div>
+
+      {/* Rank Tier Ladder & ELO Scaling */}
+      {(() => {
+        const myTier = getRankInfo(profile.elo);
+        const nextTier = getNextRankInfo(profile.elo);
+        const tierSpan = nextTier ? nextTier.minElo - myTier.minElo : 1;
+        const tierPct = nextTier
+          ? Math.max(0, Math.min(100, Math.round(((profile.elo - myTier.minElo) / Math.max(1, tierSpan)) * 100)))
+          : 100;
+        const ladder = [...RANK_TIERS].reverse();
+        return (
+          <section className="rounded-3xl border border-white/[0.08] bg-[#111114] p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-2xl sm:text-3xl font-extrabold uppercase tracking-wide text-white">
+                  Rank Tiers & ELO Scaling
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  Higher ranks unlock bigger ELO win multipliers across every arena battle.
+                </p>
+              </div>
+              <div className="rounded-2xl border border-white/[0.1] bg-[#09090B] px-4 py-2 text-right">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                  Your Tier · {myTier.eloMultiplier}x ELO
+                </div>
+                <div className="font-display text-xl font-bold leading-tight" style={{ color: myTier.color }}>
+                  {myTier.tier} · {profile.elo} ELO
+                </div>
+              </div>
+            </div>
+
+            {nextTier && (
+              <div>
+                <div className="flex justify-between text-[11px] font-mono text-zinc-400 mb-1.5">
+                  <span>Progress to {nextTier.tier} ({nextTier.eloMultiplier}x ELO)</span>
+                  <span className="text-white tabular-nums">
+                    {nextTier.minElo - profile.elo} ELO needed
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-white/[0.08] overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-300"
+                    style={{ width: `${tierPct}%`, backgroundColor: myTier.color }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2">
+              {ladder.map((t) => {
+                const isCurrent = t.tier === myTier.tier;
+                const unlocked = profile.elo >= t.minElo;
+                return (
+                  <div
+                    key={t.tier}
+                    className={`rounded-2xl border p-2.5 text-center transition ${
+                      isCurrent
+                        ? "bg-white/[0.07] shadow-lg"
+                        : unlocked
+                          ? "border-white/[0.08] bg-[#09090B]/90"
+                          : "border-white/[0.05] bg-[#09090B]/50 opacity-65"
+                    }`}
+                    style={isCurrent ? { borderColor: t.color } : undefined}
+                  >
+                    <div className="font-display text-sm font-extrabold uppercase tracking-wide" style={{ color: t.color }}>
+                      {t.tier}
+                    </div>
+                    <div className="font-mono text-[10px] text-zinc-400 tabular-nums mt-0.5">
+                      {t.minElo}+
+                    </div>
+                    <div className="mt-1 inline-block rounded-full px-1.5 py-0.5 font-mono text-[9px] font-bold" style={{ backgroundColor: t.bg, color: t.color }}>
+                      {t.eloMultiplier}x
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Match History */}
       <section>

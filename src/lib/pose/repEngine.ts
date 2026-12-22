@@ -14,6 +14,7 @@ import type {
   ExercisePhase,
   NormalizedPoint,
   PoseEngineSnapshot,
+  PushupBodyStatus,
   RepEvent,
   RepQuality,
   SensitivityLevel,
@@ -33,6 +34,9 @@ interface Thresholds {
   pushupEnterDown: number;
   pushupGoodBottom: number;
   pushupPerfectBottom: number;
+  pushupGoodChestDrop: number;
+  pushupPerfectChestDrop: number;
+  pushupMinHeadDrop: number;
 }
 
 const THRESHOLDS: Record<SensitivityLevel, Thresholds> = {
@@ -50,6 +54,9 @@ const THRESHOLDS: Record<SensitivityLevel, Thresholds> = {
     pushupEnterDown: 136,
     pushupGoodBottom: 102,
     pushupPerfectBottom: 88,
+    pushupGoodChestDrop: 0.24,
+    pushupPerfectChestDrop: 0.30,
+    pushupMinHeadDrop: 0.14,
   },
   standard: {
     squatTop: 152,
@@ -65,6 +72,9 @@ const THRESHOLDS: Record<SensitivityLevel, Thresholds> = {
     pushupEnterDown: 135,
     pushupGoodBottom: 112,
     pushupPerfectBottom: 95,
+    pushupGoodChestDrop: 0.18,
+    pushupPerfectChestDrop: 0.25,
+    pushupMinHeadDrop: 0.10,
   },
   accessible: {
     squatTop: 146,
@@ -80,6 +90,9 @@ const THRESHOLDS: Record<SensitivityLevel, Thresholds> = {
     pushupEnterDown: 132,
     pushupGoodBottom: 122,
     pushupPerfectBottom: 106,
+    pushupGoodChestDrop: 0.13,
+    pushupPerfectChestDrop: 0.19,
+    pushupMinHeadDrop: 0.07,
   },
 };
 
@@ -121,6 +134,14 @@ export class RepEngine {
   private pushupMinElbow = 180;
   private pushupRepStartMs = 0;
   private pushupLastRepMs = 0;
+  private pushupTopShoulderY: number | null = null;
+  private pushupTopNoseY: number | null = null;
+  private pushupAnchorWristY: number | null = null;
+  private pushupArmScale: number | null = null;
+  private pushupMaxChestDrop = 0;
+  private pushupMaxHeadDrop = 0;
+  private pushupMaxWristDrift = 0;
+  private lastPushupTelemetry: PushupBodyStatus | undefined = undefined;
 
   private hybridBlockCount = 0;
   private hybridTarget: ExerciseKind = "squat";
@@ -176,6 +197,14 @@ export class RepEngine {
     this.pushupMinElbow = 180;
     this.pushupRepStartMs = 0;
     this.pushupLastRepMs = 0;
+    this.pushupTopShoulderY = null;
+    this.pushupTopNoseY = null;
+    this.pushupAnchorWristY = null;
+    this.pushupArmScale = null;
+    this.pushupMaxChestDrop = 0;
+    this.pushupMaxHeadDrop = 0;
+    this.pushupMaxWristDrift = 0;
+    this.lastPushupTelemetry = undefined;
     this.hybridBlockCount = 0;
     this.hybridTarget =
       this.category === "situps"
@@ -251,10 +280,15 @@ export class RepEngine {
           const idx = HYBRID_CYCLE.indexOf(this.hybridTarget);
           this.hybridTarget = HYBRID_CYCLE[(idx + 1) % HYBRID_CYCLE.length];
           this.hybridFlashUntil = now + 2200;
-          // reset opposing detector states cleanly on switch
+          // reset opposing detector states & anchors cleanly on switch
           this.squatState = "up";
           this.situpState = "flat";
           this.pushupState = "up";
+          this.smoothedElbow = null;
+          this.pushupTopShoulderY = null;
+          this.pushupTopNoseY = null;
+          this.pushupAnchorWristY = null;
+          this.pushupArmScale = null;
         }
       }
     }
@@ -625,100 +659,282 @@ export class RepEngine {
       }
     }
 
-    // ----- PUSH-UP DETECTOR -----
+    // ----- PUSH-UP DETECTOR (Full-Body: Hands + Chest + Head + Plank) -----
     const shouldEvalPushup =
       this.category === "pushups" ||
       (this.category === "hybrid" && this.hybridTarget === "pushup") ||
       (this.category === "freeform" && activeExercise === "pushup");
 
     if (shouldEvalPushup) {
+      const noseP = landmarks[LM.NOSE];
+      const headVisible = isVisible(noseP, 0.35);
+      const chestVisible = isVisible(ls, 0.35) || isVisible(rs, 0.35);
+      const hipsVisible = isVisible(lh, 0.35) || isVisible(rh, 0.35);
+
+      const shoulderMidY =
+        isVisible(ls, 0.35) && isVisible(rs, 0.35)
+          ? (ls.y + rs.y) / 2
+          : isVisible(ls, 0.35)
+            ? ls.y
+            : isVisible(rs, 0.35)
+              ? rs.y
+              : 0.5;
+      const hipMidY =
+        isVisible(lh, 0.35) && isVisible(rh, 0.35)
+          ? (lh.y + rh.y) / 2
+          : isVisible(lh, 0.35)
+            ? lh.y
+            : isVisible(rh, 0.35)
+              ? rh.y
+              : shoulderMidY;
+      const wristMidY =
+        leftPushupOk && rightPushupOk
+          ? (lw.y + rw.y) / 2
+          : leftPushupOk
+            ? lw.y
+            : rightPushupOk
+              ? rw.y
+              : shoulderMidY + 0.25;
+
+      // Measure dynamic arm length scale (shoulder->elbow + elbow->wrist) for camera distance invariance
+      let rawArmLen = 0.24;
+      if (leftPushupOk) {
+        const l1 = Math.hypot(le.x - ls.x, le.y - ls.y);
+        const l2 = Math.hypot(lw.x - le.x, lw.y - le.y);
+        rawArmLen = l1 + l2;
+      } else if (rightPushupOk) {
+        const l1 = Math.hypot(re.x - rs.x, re.y - rs.y);
+        const l2 = Math.hypot(rw.x - re.x, rw.y - re.y);
+        rawArmLen = l1 + l2;
+      }
+      const armScale = clamp(smoothValue(this.pushupArmScale, rawArmLen, 0.15), 0.10, 0.45);
+      this.pushupArmScale = armScale;
+
+      // Plank posture checks (rejects standing upright even if ankles are cropped)
       const refHipP = isVisible(lh) ? lh : isVisible(rh) ? rh : null;
       const refShoulderP = isVisible(ls) ? ls : isVisible(rs) ? rs : null;
       const refAnkleP = isVisible(la) ? la : isVisible(ra) ? ra : null;
       const standingUpright =
-        refHipP !== null &&
-        refShoulderP !== null &&
-        refAnkleP !== null &&
-        torsoDeg >= 60 &&
-        refHipP.y - refShoulderP.y > 0.22 &&
-        refAnkleP.y - refHipP.y > 0.16;
+        (refHipP !== null &&
+          refShoulderP !== null &&
+          refAnkleP !== null &&
+          torsoDeg >= 60 &&
+          refHipP.y - refShoulderP.y > 0.22 &&
+          refAnkleP.y - refHipP.y > 0.16) ||
+        (hipsVisible && chestVisible && torsoDeg >= 62 && hipMidY - shoulderMidY > 0.16);
 
-      const pushupBodyOk = pushupArmsOk && !standingUpright;
-      bodyVisible = pushupBodyOk;
-      angleDeg = elbowDeg;
-      secondaryAngleDeg = torsoDeg;
-      depthPct = clamp(
+      // Compute straight plank alignment (shoulder -> hip -> ankle) when visible
+      let plankAngleDeg = Math.round(torsoDeg);
+      if (refShoulderP && refHipP && refAnkleP) {
+        plankAngleDeg = Math.round(angleBetween(refShoulderP, refHipP, refAnkleP));
+      }
+
+      // Initialize top-plank anchors ONLY when hands are below chest (ignores hands-behind-head transitions)
+      const handsBelowChest = pushupArmsOk && wristMidY > shoulderMidY + 0.05;
+      if (handsBelowChest && chestVisible && !standingUpright) {
+        if (this.pushupTopShoulderY === null || (this.pushupState === "up" && elbowDeg >= th.pushupTop - 4)) {
+          if (this.pushupTopShoulderY === null) {
+            this.pushupTopShoulderY = shoulderMidY;
+            this.pushupAnchorWristY = wristMidY;
+            this.pushupTopNoseY = headVisible ? noseP.y : shoulderMidY - 0.06;
+          } else {
+            // Smoothly follow slight camera shifts; react quicker if player resets higher
+            const chestAlpha = shoulderMidY < this.pushupTopShoulderY ? 0.45 : 0.06;
+            this.pushupTopShoulderY = smoothValue(this.pushupTopShoulderY, shoulderMidY, chestAlpha);
+            this.pushupAnchorWristY = smoothValue(this.pushupAnchorWristY, wristMidY, 0.14);
+            if (headVisible) {
+              const noseAlpha =
+                this.pushupTopNoseY !== null && noseP.y < this.pushupTopNoseY ? 0.4 : 0.06;
+              this.pushupTopNoseY = smoothValue(this.pushupTopNoseY, noseP.y, noseAlpha);
+            }
+          }
+        }
+      }
+
+      const chestDropRatio =
+        this.pushupTopShoulderY !== null
+          ? Math.max(0, (shoulderMidY - this.pushupTopShoulderY) / armScale)
+          : 0;
+      const headDropRatio =
+        headVisible && this.pushupTopNoseY !== null
+          ? Math.max(0, (noseP.y - this.pushupTopNoseY) / armScale)
+          : 0;
+      const wristDriftRatio =
+        this.pushupAnchorWristY !== null
+          ? Math.abs(wristMidY - this.pushupAnchorWristY) / armScale
+          : 0;
+
+      const handsPlanted = pushupArmsOk && wristDriftRatio <= 0.48;
+      const headBobOnly =
+        headDropRatio >= th.pushupMinHeadDrop + 0.05 &&
+        chestDropRatio < th.pushupGoodChestDrop * 0.55 &&
+        elbowDeg > th.pushupEnterDown - 6;
+
+      const elbowDepthPct = clamp(
         ((th.pushupTop - elbowDeg) / (th.pushupTop - th.pushupPerfectBottom)) * 100,
         0,
         100
       );
+      const chestDropPct = Math.round(
+        clamp((chestDropRatio / th.pushupPerfectChestDrop) * 100, 0, 100)
+      );
+      const headDropPct = Math.round(
+        clamp((headDropRatio / Math.max(0.15, th.pushupPerfectChestDrop)) * 100, 0, 100)
+      );
+      const handDriftPct = Math.round(clamp(wristDriftRatio * 100, 0, 100));
 
-      if (!pushupArmsOk) {
-        framingMessage = "Show wrists, elbows & shoulders in plank";
-        this.currentFormCue = "Angle camera low to your side or 45° front";
+      const bodyOk = !standingUpright && (hipsVisible || (pushupArmsOk && chestVisible));
+      const chestOk = chestVisible && !headBobOnly;
+      const headOk = headVisible && !headBobOnly;
+      const handsOk = pushupArmsOk && handsPlanted;
+
+      this.lastPushupTelemetry = {
+        handsOk,
+        chestOk,
+        headOk,
+        bodyOk,
+        chestDropPct,
+        headDropPct,
+        handDriftPct,
+        headBobOnly,
+        plankAngleDeg,
+      };
+
+      const pushupBodyOk = pushupArmsOk && chestVisible && !standingUpright;
+      bodyVisible = pushupBodyOk;
+      angleDeg = elbowDeg;
+      secondaryAngleDeg = chestDropPct;
+
+      // Combined full-body depth: 60% elbow flexion + 40% chest vertical travel
+      depthPct = clamp(elbowDepthPct * 0.6 + chestDropPct * 0.4, 0, 100);
+
+      if (!pushupArmsOk || !chestVisible) {
+        framingMessage = "Show hands, elbows, chest & head in plank";
+        this.currentFormCue = "Place camera low at your side or 45° front";
         this.currentFormTone = "warn";
       } else if (standingUpright) {
         framingMessage = "Drop into plank position to start";
         this.currentFormCue = "Hold a flat plank — standing reps are ignored";
         this.currentFormTone = "warn";
+      } else if (headBobOnly && allowCounting) {
+        framingMessage = "BODY LOCKED · CHEST STATIONARY";
+        this.currentFormCue = "Don't just move your head — lower your CHEST & bend arms!";
+        this.currentFormTone = "warn";
+      } else if (!handsPlanted && allowCounting && this.pushupState === "down") {
+        this.currentFormCue = "Keep both HANDS planted firmly on the floor!";
+        this.currentFormTone = "warn";
       } else if (allowCounting) {
         if (this.pushupState === "up") {
           phase = "UP";
-          if (elbowDeg < th.pushupEnterDown) {
+          const chestMovingDown = chestDropRatio >= 0.06;
+          if (handsPlanted && elbowDeg < th.pushupEnterDown && chestMovingDown) {
             this.pushupState = "down";
             this.pushupMinElbow = elbowDeg;
+            this.pushupMaxChestDrop = chestDropRatio;
+            this.pushupMaxHeadDrop = headDropRatio;
+            this.pushupMaxWristDrift = wristDriftRatio;
             this.pushupRepStartMs = now;
-            this.currentFormCue = "Lower chest smoothly with elbows tucked";
+            this.currentFormCue = "Lower chest, head & hips together!";
             this.currentFormTone = "info";
+          } else if (headBobOnly) {
+            this.currentFormCue = "Lower your CHEST and bend elbows — not just your head!";
+            this.currentFormTone = "warn";
           }
         } else {
-          phase = elbowDeg <= th.pushupGoodBottom ? "HOLD" : "DOWN";
-          if (elbowDeg < this.pushupMinElbow) {
-            this.pushupMinElbow = elbowDeg;
-          }
-          if (this.pushupMinElbow <= th.pushupPerfectBottom) {
-            this.currentFormCue = "Full depth locked — PRESS UP!";
+          phase =
+            elbowDeg <= th.pushupGoodBottom && chestDropRatio >= th.pushupGoodChestDrop
+              ? "HOLD"
+              : "DOWN";
+          if (elbowDeg < this.pushupMinElbow) this.pushupMinElbow = elbowDeg;
+          if (chestDropRatio > this.pushupMaxChestDrop) this.pushupMaxChestDrop = chestDropRatio;
+          if (headDropRatio > this.pushupMaxHeadDrop) this.pushupMaxHeadDrop = headDropRatio;
+          if (wristDriftRatio > this.pushupMaxWristDrift) this.pushupMaxWristDrift = wristDriftRatio;
+
+          if (
+            this.pushupMinElbow <= th.pushupPerfectBottom &&
+            this.pushupMaxChestDrop >= th.pushupPerfectChestDrop
+          ) {
+            this.currentFormCue = "Full chest & elbow depth — PRESS UP!";
             this.currentFormTone = "good";
-          } else if (this.pushupMinElbow <= th.pushupGoodBottom) {
-            this.currentFormCue = "Good chest depth — lock arms at top!";
+          } else if (
+            this.pushupMinElbow <= th.pushupGoodBottom &&
+            this.pushupMaxChestDrop >= th.pushupGoodChestDrop
+          ) {
+            this.currentFormCue = "Clean full-body drop — lock arms at top!";
             this.currentFormTone = "good";
           }
 
-          if (elbowDeg >= th.pushupTop) {
+          const chestReturnedUp = chestDropRatio <= th.pushupGoodChestDrop * 0.55;
+          if (elbowDeg >= th.pushupTop && chestReturnedUp) {
             const duration = now - this.pushupRepStartMs;
             const cooldownOk = now - this.pushupLastRepMs >= 380;
             if (cooldownOk && duration >= 260) {
               const peakDepth = clamp(
-                ((th.pushupTop - this.pushupMinElbow) /
-                  (th.pushupTop - th.pushupPerfectBottom)) *
-                  100,
+                clamp(
+                  ((th.pushupTop - this.pushupMinElbow) /
+                    (th.pushupTop - th.pushupPerfectBottom)) *
+                    100,
+                  0,
+                  100
+                ) *
+                  0.6 +
+                  clamp((this.pushupMaxChestDrop / th.pushupPerfectChestDrop) * 100, 0, 100) *
+                    0.4,
                 0,
                 100
               );
-              let quality: RepQuality = "SHALLOW";
-              if (this.pushupMinElbow <= th.pushupPerfectBottom) quality = "PERFECT";
-              else if (this.pushupMinElbow <= th.pushupGoodBottom) quality = "GOOD";
 
-              if (quality !== "SHALLOW" || duration >= 460) {
-                this.recordRep("pushup", quality, peakDepth, duration, now);
-                this.pushupLastRepMs = now;
-                if (quality === "PERFECT") {
-                  this.currentFormCue = "PERFECT PUSH-UP · +25% bonus!";
-                  this.currentFormTone = "good";
-                } else if (quality === "GOOD") {
-                  this.currentFormCue = "CLEAN PUSH-UP · Lower chest for bonus";
-                  this.currentFormTone = "good";
-                } else {
-                  this.currentFormCue = "SHALLOW · Bend elbows past 90° next rep";
-                  this.currentFormTone = "warn";
+              if (this.pushupMaxWristDrift > 0.58) {
+                this.currentFormCue = "HANDS MOVED — keep palms planted on floor!";
+                this.currentFormTone = "warn";
+              } else if (this.pushupMaxChestDrop < th.pushupGoodChestDrop * 0.65) {
+                this.currentFormCue = "Don't just bob your head — lower your CHEST!";
+                this.currentFormTone = "warn";
+              } else {
+                const headSynced = !headVisible || this.pushupMaxHeadDrop >= th.pushupMinHeadDrop;
+                let quality: RepQuality = "SHALLOW";
+                if (
+                  this.pushupMinElbow <= th.pushupPerfectBottom &&
+                  this.pushupMaxChestDrop >= th.pushupPerfectChestDrop &&
+                  headSynced &&
+                  this.pushupMaxWristDrift <= 0.42
+                ) {
+                  quality = "PERFECT";
+                } else if (
+                  this.pushupMinElbow <= th.pushupGoodBottom &&
+                  this.pushupMaxChestDrop >= th.pushupGoodChestDrop
+                ) {
+                  quality = "GOOD";
+                }
+
+                if (quality !== "SHALLOW" || duration >= 460) {
+                  this.recordRep("pushup", quality, peakDepth, duration, now);
+                  this.pushupLastRepMs = now;
+                  if (quality === "PERFECT") {
+                    this.currentFormCue = "PERFECT PUSH-UP · Hands, chest & head synced!";
+                    this.currentFormTone = "good";
+                  } else if (quality === "GOOD") {
+                    this.currentFormCue = headSynced
+                      ? "CLEAN PUSH-UP · Drop chest lower for bonus"
+                      : "GOOD — keep head aligned with your chest";
+                    this.currentFormTone = "good";
+                  } else {
+                    this.currentFormCue = "SHALLOW · Lower chest & bend elbows past 90°";
+                    this.currentFormTone = "warn";
+                  }
                 }
               }
             }
             this.pushupState = "up";
             this.pushupMinElbow = 180;
+            this.pushupMaxChestDrop = 0;
+            this.pushupMaxHeadDrop = 0;
+            this.pushupMaxWristDrift = 0;
           }
         }
       }
+    } else {
+      this.lastPushupTelemetry = undefined;
     }
 
     if (now < this.repFlashUntil) {
@@ -755,6 +971,7 @@ export class RepEngine {
       lastRep: this.lastRep,
       compactPose: quantizeCompactPose(landmarks),
       sideDetected,
+      pushupTelemetry: this.lastPushupTelemetry,
     };
   }
 }

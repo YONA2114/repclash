@@ -163,17 +163,73 @@ export const MODE_LIST: ModeMeta[] = [
   MODES.private,
 ];
 
-export const RANK_TIERS: { tier: RankTier; minElo: number; color: string; bg: string }[] = [
-  { tier: "APEX", minElo: 1900, color: "#FF5A36", bg: "rgba(255, 90, 54, 0.16)" },
-  { tier: "DIAMOND", minElo: 1650, color: "#00D8FF", bg: "rgba(0, 216, 255, 0.16)" },
-  { tier: "PLATINUM", minElo: 1450, color: "#A78BFA", bg: "rgba(167, 139, 250, 0.16)" },
-  { tier: "GOLD", minElo: 1250, color: "#FACC15", bg: "rgba(250, 204, 21, 0.16)" },
-  { tier: "SILVER", minElo: 1050, color: "#CBD5E1", bg: "rgba(203, 213, 225, 0.16)" },
-  { tier: "BRONZE", minElo: 0, color: "#CD7F32", bg: "rgba(205, 127, 50, 0.16)" },
+export interface RankTierMeta {
+  tier: RankTier;
+  minElo: number;
+  color: string;
+  bg: string;
+  eloMultiplier: number;
+  perks: string;
+}
+
+export const RANK_TIERS: RankTierMeta[] = [
+  { tier: "APEX", minElo: 2650, color: "#FF5A36", bg: "rgba(255, 90, 54, 0.16)", eloMultiplier: 2.5, perks: "Apex League · 2.5x ELO wins" },
+  { tier: "MASTER", minElo: 2300, color: "#F43F5E", bg: "rgba(244, 63, 94, 0.16)", eloMultiplier: 2.15, perks: "Master League · 2.15x ELO wins" },
+  { tier: "DIAMOND", minElo: 2000, color: "#00D8FF", bg: "rgba(0, 216, 255, 0.16)", eloMultiplier: 1.9, perks: "Diamond League · 1.9x ELO wins" },
+  { tier: "EMERALD", minElo: 1750, color: "#10B981", bg: "rgba(16, 185, 129, 0.16)", eloMultiplier: 1.7, perks: "Emerald League · 1.7x ELO wins" },
+  { tier: "PLATINUM", minElo: 1525, color: "#A78BFA", bg: "rgba(167, 139, 250, 0.16)", eloMultiplier: 1.5, perks: "Platinum League · 1.5x ELO wins" },
+  { tier: "GOLD", minElo: 1325, color: "#FACC15", bg: "rgba(250, 204, 21, 0.16)", eloMultiplier: 1.35, perks: "Gold League · 1.35x ELO wins" },
+  { tier: "SILVER", minElo: 1150, color: "#CBD5E1", bg: "rgba(203, 213, 225, 0.16)", eloMultiplier: 1.2, perks: "Silver League · 1.2x ELO wins" },
+  { tier: "BRONZE", minElo: 1000, color: "#CD7F32", bg: "rgba(205, 127, 50, 0.16)", eloMultiplier: 1.1, perks: "Bronze League · 1.1x ELO wins" },
+  { tier: "IRON", minElo: 0, color: "#94A3B8", bg: "rgba(148, 163, 184, 0.16)", eloMultiplier: 1.0, perks: "Starter League · 1.0x ELO wins" },
 ];
 
-export function getRankInfo(elo: number) {
+export function getRankInfo(elo: number): RankTierMeta {
   return RANK_TIERS.find((t) => elo >= t.minElo) ?? RANK_TIERS[RANK_TIERS.length - 1];
+}
+
+export function getNextRankInfo(elo: number): RankTierMeta | null {
+  const idx = RANK_TIERS.findIndex((t) => elo >= t.minElo);
+  if (idx <= 0) return null; // already APEX
+  return RANK_TIERS[idx - 1];
+}
+
+/**
+ * Computes ELO change scaled directly by the athlete's current Rank tier multiplier.
+ * Higher ranks earn noticeably more ELO per victory, draws grant small positive progression,
+ * and losses are bounded so climbing stays motivating across all modes.
+ */
+export function computeEloDelta(params: {
+  playerElo: number;
+  opponentElo: number;
+  mode: BattleModeId;
+  result: "WIN" | "LOSS" | "DRAW";
+  avgFormPct: number;
+  source: "camera" | "demo";
+}): number {
+  const rank = getRankInfo(params.playerElo);
+  const expected =
+    1 / (1 + Math.pow(10, (params.opponentElo - params.playerElo) / 400));
+  const modeWinWeight =
+    params.mode === "ranked"
+      ? 1.6
+      : params.mode === "endurance"
+        ? 1.25
+        : params.mode === "race"
+          ? 1.1
+          : 1.0;
+
+  if (params.result === "WIN") {
+    const base = (24 + (1 - expected) * 14) * modeWinWeight * rank.eloMultiplier;
+    const formBonus = params.avgFormPct >= 80 ? 3 : 0;
+    const camBonus = params.source === "camera" ? 4 : 0;
+    return Math.round(base + formBonus + camBonus);
+  }
+  if (params.result === "DRAW") {
+    return Math.max(2, Math.round(6 * modeWinWeight * rank.eloMultiplier * 0.65));
+  }
+  const lossWeight = params.mode === "ranked" ? 1.25 : 0.85;
+  return -Math.round(Math.max(8, (10 + expected * 10) * lossWeight));
 }
 
 export const SKELETON_THEMES: SkeletonTheme[] = [

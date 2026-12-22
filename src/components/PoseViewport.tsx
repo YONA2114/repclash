@@ -700,6 +700,65 @@ export function PoseViewport({
         </div>
       </div>
 
+      {/* Full-body Push-Up Tracker Strip: Hands · Chest · Head · Body */}
+      {hud.exercise === "pushup" && hud.pushupTelemetry && (
+        <div className="grid grid-cols-4 gap-2 rounded-2xl border border-[#10B981]/25 bg-[#111114] p-2.5">
+          {[
+            {
+              label: "Hands",
+              ok: hud.pushupTelemetry.handsOk,
+              detail: hud.pushupTelemetry.handsOk
+                ? "Planted"
+                : `Drift ${hud.pushupTelemetry.handDriftPct}%`,
+            },
+            {
+              label: "Chest",
+              ok: hud.pushupTelemetry.chestOk,
+              detail: `${hud.pushupTelemetry.chestDropPct}% drop`,
+            },
+            {
+              label: "Head",
+              ok: hud.pushupTelemetry.headOk,
+              detail: hud.pushupTelemetry.headBobOnly
+                ? "Bob only!"
+                : `${hud.pushupTelemetry.headDropPct}% sync`,
+            },
+            {
+              label: "Body",
+              ok: hud.pushupTelemetry.bodyOk,
+              detail: hud.pushupTelemetry.bodyOk
+                ? `${hud.pushupTelemetry.plankAngleDeg}° plank`
+                : "Get flat",
+            },
+          ].map((part) => (
+            <div
+              key={part.label}
+              className={`rounded-xl border px-2 py-1.5 text-center transition ${
+                part.ok
+                  ? "border-[#10B981]/40 bg-[#10B981]/10"
+                  : "border-[#FF5A36]/45 bg-[#FF5A36]/10"
+              }`}
+            >
+              <div
+                className={`flex items-center justify-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider ${
+                  part.ok ? "text-[#10B981]" : "text-[#FF5A36]"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    part.ok ? "bg-[#10B981]" : "bg-[#FF5A36]"
+                  }`}
+                />
+                {part.label}
+              </div>
+              <div className="mt-0.5 truncate font-mono text-[10px] text-zinc-300 tabular-nums">
+                {part.detail}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Simulator interactive control bar */}
       {source === "demo" && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#FACC15]/25 bg-[#111114] px-4 py-3">
