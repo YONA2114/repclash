@@ -47,6 +47,7 @@ interface MatchRow {
   opponent_score: number;
   squats: number;
   situps: number;
+  pushups: number | null;
   avg_form_pct: number;
   result: MatchHistoryEntry["result"];
   elo_delta: number;
@@ -59,6 +60,7 @@ function mapRowToProfile(row: ProfileRow, history: MatchRow[]): PlayerProfile {
   const defaultStats: PlayerProfile["stats"] = {
     totalSquats: 0,
     totalSitups: 0,
+    totalPushups: 0,
     totalReps: 0,
     totalPerfectReps: 0,
     cameraVerifiedReps: 0,
@@ -120,6 +122,7 @@ function mapRowToProfile(row: ProfileRow, history: MatchRow[]): PlayerProfile {
       opponentScore: m.opponent_score,
       squats: m.squats,
       situps: m.situps,
+      pushups: m.pushups ?? 0,
       avgFormPct: m.avg_form_pct,
       result: m.result,
       eloDelta: m.elo_delta,
@@ -325,6 +328,7 @@ export async function PUT(req: NextRequest) {
           opponent_score: Math.max(0, Math.round(m.opponentScore || 0)),
           squats: Math.max(0, Math.round(m.squats || 0)),
           situps: Math.max(0, Math.round(m.situps || 0)),
+          pushups: Math.max(0, Math.round(m.pushups || 0)),
           avg_form_pct: Math.max(0, Math.min(100, Math.round(m.avgFormPct || 0))),
           result:
             m.result === "WIN" || m.result === "DRAW" ? m.result : "LOSS",
@@ -350,6 +354,7 @@ export async function PUT(req: NextRequest) {
         matches: Math.max(0, Math.round(p.stats?.matchesPlayed || 0)),
         total_squats: Math.max(0, Math.round(p.stats?.totalSquats || 0)),
         total_situps: Math.max(0, Math.round(p.stats?.totalSitups || 0)),
+        total_pushups: Math.max(0, Math.round(p.stats?.totalPushups || 0)),
         total_reps: Math.max(0, Math.round(p.stats?.totalReps || 0)),
         verified_camera: (p.stats?.cameraVerifiedReps ?? 0) > 0,
         updated_at: new Date().toISOString(),

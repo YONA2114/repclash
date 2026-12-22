@@ -97,9 +97,19 @@ export function drawPlayerSkeleton(
     ctx.stroke();
   }
 
-  // Draw live angle callout badge next to tracked hinge joint (knee for squat, hip for situp)
-  const hingeIdx = options.exercise === "squat" ? LM.LEFT_KNEE : LM.LEFT_HIP;
-  const altHingeIdx = options.exercise === "squat" ? LM.RIGHT_KNEE : LM.RIGHT_HIP;
+  // Draw live angle callout badge next to tracked hinge joint (knee for squat, hip for situp, elbow for pushup)
+  const hingeIdx =
+    options.exercise === "squat"
+      ? LM.LEFT_KNEE
+      : options.exercise === "situp"
+        ? LM.LEFT_HIP
+        : LM.LEFT_ELBOW;
+  const altHingeIdx =
+    options.exercise === "squat"
+      ? LM.RIGHT_KNEE
+      : options.exercise === "situp"
+        ? LM.RIGHT_HIP
+        : LM.RIGHT_ELBOW;
   const hinge = isVisible(landmarks[hingeIdx], 0.4)
     ? landmarks[hingeIdx]
     : isVisible(landmarks[altHingeIdx], 0.4)

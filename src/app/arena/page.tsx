@@ -37,6 +37,7 @@ interface FinalResultState {
   myScore: number;
   squats: number;
   situps: number;
+  pushups: number;
   perfectReps: number;
   avgFormPct: number;
   bestCombo: number;
@@ -131,6 +132,7 @@ function ArenaContent() {
       const oppScoreVal = opp?.score ?? 0;
       const squatsVal = s?.squats ?? me?.squats ?? 0;
       const situpsVal = s?.situps ?? me?.situps ?? 0;
+      const pushupsVal = s?.pushups ?? me?.pushups ?? 0;
       const perfectVal = s?.perfectReps ?? me?.perfectReps ?? 0;
       const comboVal = s?.bestCombo ?? me?.combo ?? 0;
       const formVal = s?.avgFormPct ?? me?.avgFormPct ?? 100;
@@ -159,6 +161,7 @@ function ArenaContent() {
         opponentScore: oppScoreVal,
         squats: squatsVal,
         situps: situpsVal,
+        pushups: pushupsVal,
         perfectReps: perfectVal,
         bestCombo: comboVal,
         avgFormPct: formVal,
@@ -198,6 +201,7 @@ function ArenaContent() {
         myScore: myScoreVal,
         squats: squatsVal,
         situps: situpsVal,
+        pushups: pushupsVal,
         perfectReps: perfectVal,
         avgFormPct: formVal,
         bestCombo: comboVal,
@@ -579,6 +583,7 @@ function ArenaContent() {
               playerId: pid,
               squats: s.squats,
               situps: s.situps,
+              pushups: s.pushups,
               totalReps: s.totalReps,
               score: s.weightedScore,
               perfectReps: s.perfectReps,
@@ -853,36 +858,44 @@ function ArenaContent() {
             />
 
             {/* Player Personal Rep Strip */}
-            <div className="grid grid-cols-4 gap-2 sm:gap-2.5">
-              <div className="rounded-2xl border border-white/[0.08] bg-[#111114] px-2.5 py-2.5 text-center">
-                <div className="font-display text-2xl font-extrabold text-white tabular-nums leading-none">
+            <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
+              <div className="rounded-2xl border border-white/[0.08] bg-[#111114] px-2 py-2.5 text-center">
+                <div className="font-display text-xl sm:text-2xl font-extrabold text-white tabular-nums leading-none">
                   {mySnap?.squats ?? 0}
                 </div>
-                <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 mt-1">
+                <div className="text-[9px] sm:text-[10px] font-mono uppercase tracking-wider text-zinc-500 mt-1">
                   Squats
                 </div>
               </div>
-              <div className="rounded-2xl border border-white/[0.08] bg-[#111114] px-2.5 py-2.5 text-center">
-                <div className="font-display text-2xl font-extrabold text-white tabular-nums leading-none">
+              <div className="rounded-2xl border border-white/[0.08] bg-[#111114] px-2 py-2.5 text-center">
+                <div className="font-display text-xl sm:text-2xl font-extrabold text-white tabular-nums leading-none">
                   {mySnap?.situps ?? 0}
                 </div>
-                <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 mt-1">
+                <div className="text-[9px] sm:text-[10px] font-mono uppercase tracking-wider text-zinc-500 mt-1">
                   Sit-Ups
                 </div>
               </div>
-              <div className="rounded-2xl border border-white/[0.08] bg-[#111114] px-2.5 py-2.5 text-center">
-                <div className="font-display text-2xl font-extrabold text-[#00D8FF] tabular-nums leading-none">
+              <div className="rounded-2xl border border-white/[0.08] bg-[#111114] px-2 py-2.5 text-center">
+                <div className="font-display text-xl sm:text-2xl font-extrabold text-white tabular-nums leading-none">
+                  {mySnap?.pushups ?? 0}
+                </div>
+                <div className="text-[9px] sm:text-[10px] font-mono uppercase tracking-wider text-zinc-500 mt-1">
+                  Push-Ups
+                </div>
+              </div>
+              <div className="rounded-2xl border border-white/[0.08] bg-[#111114] px-2 py-2.5 text-center">
+                <div className="font-display text-xl sm:text-2xl font-extrabold text-[#00D8FF] tabular-nums leading-none">
                   {mySnap?.avgFormPct ?? 100}%
                 </div>
-                <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 mt-1">
+                <div className="text-[9px] sm:text-[10px] font-mono uppercase tracking-wider text-zinc-500 mt-1">
                   Form
                 </div>
               </div>
-              <div className="rounded-2xl border border-white/[0.08] bg-[#111114] px-2.5 py-2.5 text-center">
-                <div className="font-display text-2xl font-extrabold text-[#FACC15] tabular-nums leading-none">
+              <div className="rounded-2xl border border-white/[0.08] bg-[#111114] px-2 py-2.5 text-center">
+                <div className="font-display text-xl sm:text-2xl font-extrabold text-[#FACC15] tabular-nums leading-none">
                   {mySnap?.rpm ?? 0}
                 </div>
-                <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 mt-1">
+                <div className="text-[9px] sm:text-[10px] font-mono uppercase tracking-wider text-zinc-500 mt-1">
                   RPM
                 </div>
               </div>
@@ -902,7 +915,13 @@ function ArenaContent() {
               <div className="rounded-2xl border border-[#00D8FF]/30 bg-[#00D8FF]/10 px-4 py-3 flex items-center justify-between">
                 <div className="text-xs text-zinc-200 font-medium flex items-center gap-2">
                   <Zap className="h-4 w-4 text-[#00D8FF]" />
-                  Next Switch ({mySnap?.targetExercise === "squat" ? "Squats" : "Sit-Ups"})
+                  Next Switch (
+                  {mySnap?.targetExercise === "squat"
+                    ? "Squats"
+                    : mySnap?.targetExercise === "situp"
+                      ? "Sit-Ups"
+                      : "Push-Ups"}
+                  )
                 </div>
                 <span className="font-mono text-sm font-bold text-[#00D8FF] tabular-nums">
                   {mySnap?.hybridSwitchProgress ?? 0}/10
@@ -960,6 +979,7 @@ function ArenaContent() {
           myScore={resultSummary.myScore}
           squats={resultSummary.squats}
           situps={resultSummary.situps}
+          pushups={resultSummary.pushups}
           perfectReps={resultSummary.perfectReps}
           avgFormPct={resultSummary.avgFormPct}
           bestCombo={resultSummary.bestCombo}

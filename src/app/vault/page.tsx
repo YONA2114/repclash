@@ -9,6 +9,7 @@ import {
   Flame,
   Layers,
   Lock,
+  Shield,
   Sparkles,
   Swords,
   Trophy,
@@ -29,6 +30,7 @@ const BADGE_ICONS: Record<string, React.ComponentType<{ className?: string }>> =
   Sparkles,
   Swords,
   Layers,
+  Shield,
   Crown,
 };
 

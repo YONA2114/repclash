@@ -124,7 +124,11 @@ export function OpponentArena({
           ) : (
             <Cpu className="h-3 w-3 text-[#FACC15]" />
           )}
-          {opponent.currentExercise === "squat" ? "Squatting" : "Sit-Ups"}
+          {opponent.currentExercise === "squat"
+            ? "Squatting"
+            : opponent.currentExercise === "situp"
+              ? "Sit-Ups"
+              : "Push-Ups"}
         </div>
 
         <div className="absolute right-2.5 top-2.5 rounded-full border border-white/10 bg-[#09090B]/80 px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#FF5A36]">
@@ -162,24 +166,30 @@ export function OpponentArena({
       </div>
 
       {/* Opponent telemetry grid */}
-      <div className="grid grid-cols-3 gap-2 text-center">
+      <div className="grid grid-cols-4 gap-1.5 text-center">
         <div className="rounded-xl border border-white/[0.06] bg-[#09090B] py-2">
           <div className="font-mono text-sm font-bold text-white tabular-nums">
             {opponent.squats}
           </div>
-          <div className="text-[10px] uppercase tracking-wider text-zinc-500">Squats</div>
+          <div className="text-[9px] uppercase tracking-wider text-zinc-500">Squats</div>
         </div>
         <div className="rounded-xl border border-white/[0.06] bg-[#09090B] py-2">
           <div className="font-mono text-sm font-bold text-white tabular-nums">
             {opponent.situps}
           </div>
-          <div className="text-[10px] uppercase tracking-wider text-zinc-500">Sit-Ups</div>
+          <div className="text-[9px] uppercase tracking-wider text-zinc-500">Sit-Ups</div>
+        </div>
+        <div className="rounded-xl border border-white/[0.06] bg-[#09090B] py-2">
+          <div className="font-mono text-sm font-bold text-white tabular-nums">
+            {opponent.pushups ?? 0}
+          </div>
+          <div className="text-[9px] uppercase tracking-wider text-zinc-500">Push-Ups</div>
         </div>
         <div className="rounded-xl border border-white/[0.06] bg-[#09090B] py-2">
           <div className="font-mono text-sm font-bold text-[#00D8FF] tabular-nums">
             {opponent.rpm}
           </div>
-          <div className="text-[10px] uppercase tracking-wider text-zinc-500">RPM</div>
+          <div className="text-[9px] uppercase tracking-wider text-zinc-500">RPM</div>
         </div>
       </div>
 

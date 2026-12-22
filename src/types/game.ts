@@ -1,6 +1,6 @@
-export type ExerciseKind = "squat" | "situp";
+export type ExerciseKind = "squat" | "situp" | "pushup";
 
-export type CategoryId = "squats" | "situps" | "hybrid" | "freeform";
+export type CategoryId = "squats" | "situps" | "pushups" | "hybrid" | "freeform";
 
 export type BattleModeId = "blitz" | "race" | "endurance" | "ranked" | "private";
 
@@ -114,6 +114,7 @@ export interface PoseEngineSnapshot {
   formCueTone: "good" | "warn" | "info";
   squats: number;
   situps: number;
+  pushups: number;
   totalReps: number;
   weightedScore: number;
   perfectReps: number;
@@ -143,6 +144,7 @@ export interface MatchPlayerState {
   skeletonColor: string;
   squats: number;
   situps: number;
+  pushups: number;
   totalReps: number;
   score: number;
   perfectReps: number;
@@ -188,6 +190,7 @@ export interface MatchRoom {
 export type ChallengeMetric =
   | "squats"
   | "situps"
+  | "pushups"
   | "totalReps"
   | "perfectReps"
   | "matchesPlayed"
@@ -225,6 +228,7 @@ export interface MatchHistoryEntry {
   opponentScore: number;
   squats: number;
   situps: number;
+  pushups: number;
   avgFormPct: number;
   result: "WIN" | "LOSS" | "DRAW";
   eloDelta: number;
@@ -236,6 +240,7 @@ export interface MatchHistoryEntry {
 export interface PlayerStats {
   totalSquats: number;
   totalSitups: number;
+  totalPushups: number;
   totalReps: number;
   totalPerfectReps: number;
   cameraVerifiedReps: number;
@@ -297,6 +302,7 @@ export interface LeaderboardEntry {
   matches: number;
   totalSquats: number;
   totalSitups: number;
+  totalPushups: number;
   totalReps: number;
   verifiedCamera: boolean;
   updatedAt: number;

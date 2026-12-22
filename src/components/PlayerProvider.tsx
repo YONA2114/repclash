@@ -57,6 +57,7 @@ interface AuthUser {
 interface RecordTrainingPayload {
   squats: number;
   situps: number;
+  pushups: number;
   perfectReps: number;
   bestCombo: number;
   source: TrackingSource;
@@ -73,6 +74,7 @@ interface RecordMatchPayload {
   opponentScore: number;
   squats: number;
   situps: number;
+  pushups: number;
   perfectReps: number;
   bestCombo: number;
   avgFormPct: number;
@@ -144,6 +146,7 @@ function evaluateNewBadges(p: PlayerProfile): {
     ["first_rep", p.stats.totalReps >= 1],
     ["squat_50", p.stats.totalSquats >= 50],
     ["situp_40", p.stats.totalSitups >= 40],
+    ["pushup_40", (p.stats.totalPushups ?? 0) >= 40],
     ["first_win", p.stats.matchesWon >= 1],
     ["combo_10", p.stats.bestCombo >= 10],
     ["streak_3", p.stats.bestWinStreak >= 3],
@@ -424,7 +427,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const recordTrainingSession = useCallback(
     (payload: RecordTrainingPayload) => {
-      const total = payload.squats + payload.situps;
+      const total = payload.squats + payload.situps + payload.pushups;
       if (total <= 0) return { coins: 0, xp: 0 };
       const sourceMult = payload.source === "camera" ? 1.2 : 1.0;
       const xp = Math.round((total * 8 + payload.perfectReps * 6) * sourceMult);
@@ -448,6 +451,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           ...prev.stats,
           totalSquats: prev.stats.totalSquats + payload.squats,
           totalSitups: prev.stats.totalSitups + payload.situps,
+          totalPushups: (prev.stats.totalPushups ?? 0) + payload.pushups,
           totalReps: prev.stats.totalReps + total,
           totalPerfectReps: prev.stats.totalPerfectReps + payload.perfectReps,
           cameraVerifiedReps:
@@ -471,6 +475,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             {
               squats: payload.squats,
               situps: payload.situps,
+              pushups: payload.pushups,
               totalReps: total,
               perfectReps: payload.perfectReps,
               cameraVerifiedReps: payload.source === "camera" ? total : 0,
@@ -483,6 +488,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             {
               squats: payload.squats,
               situps: payload.situps,
+              pushups: payload.pushups,
               totalReps: total,
               perfectReps: payload.perfectReps,
               cameraVerifiedReps: payload.source === "camera" ? total : 0,
@@ -522,7 +528,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const recordMatchResult = useCallback(
     (payload: RecordMatchPayload): MatchRewardSummary => {
       const modeMeta = MODES[payload.mode];
-      const total = payload.squats + payload.situps;
+      const total = payload.squats + payload.situps + payload.pushups;
       const sourceMult = payload.source === "camera" ? 1.2 : 1.0;
 
       const baseXp = payload.result === "WIN" ? 120 : payload.result === "DRAW" ? 75 : 45;
@@ -560,6 +566,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         opponentScore: payload.opponentScore,
         squats: payload.squats,
         situps: payload.situps,
+        pushups: payload.pushups,
         avgFormPct: payload.avgFormPct,
         result: payload.result,
         eloDelta,
@@ -585,6 +592,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           ...prev.stats,
           totalSquats: prev.stats.totalSquats + payload.squats,
           totalSitups: prev.stats.totalSitups + payload.situps,
+          totalPushups: (prev.stats.totalPushups ?? 0) + payload.pushups,
           totalReps: prev.stats.totalReps + total,
           totalPerfectReps: prev.stats.totalPerfectReps + payload.perfectReps,
           cameraVerifiedReps:
@@ -613,6 +621,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             {
               squats: payload.squats,
               situps: payload.situps,
+              pushups: payload.pushups,
               totalReps: total,
               perfectReps: payload.perfectReps,
               matchesPlayed: 1,
@@ -628,6 +637,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             {
               squats: payload.squats,
               situps: payload.situps,
+              pushups: payload.pushups,
               totalReps: total,
               perfectReps: payload.perfectReps,
               matchesPlayed: 1,

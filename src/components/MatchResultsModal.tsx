@@ -26,6 +26,7 @@ interface MatchResultsModalProps {
   myScore: number;
   squats: number;
   situps: number;
+  pushups: number;
   perfectReps: number;
   avgFormPct: number;
   bestCombo: number;
@@ -49,6 +50,7 @@ export function MatchResultsModal({
   myScore,
   squats,
   situps,
+  pushups,
   perfectReps,
   avgFormPct,
   bestCombo,
@@ -146,36 +148,44 @@ export function MatchResultsModal({
         </div>
 
         {/* Telemetry Breakdown */}
-        <div className="mt-4 grid grid-cols-4 gap-2 text-center">
+        <div className="mt-4 grid grid-cols-5 gap-1.5 text-center">
           <div className="rounded-xl border border-white/[0.06] bg-[#09090B] py-2.5">
-            <div className="font-mono text-base font-bold text-white tabular-nums">
+            <div className="font-mono text-sm font-bold text-white tabular-nums">
               {squats}
             </div>
-            <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+            <div className="text-[9px] uppercase tracking-wider text-zinc-500">
               Squats
             </div>
           </div>
           <div className="rounded-xl border border-white/[0.06] bg-[#09090B] py-2.5">
-            <div className="font-mono text-base font-bold text-white tabular-nums">
+            <div className="font-mono text-sm font-bold text-white tabular-nums">
               {situps}
             </div>
-            <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+            <div className="text-[9px] uppercase tracking-wider text-zinc-500">
               Sit-Ups
             </div>
           </div>
           <div className="rounded-xl border border-white/[0.06] bg-[#09090B] py-2.5">
-            <div className="font-mono text-base font-bold text-[#00D8FF] tabular-nums">
+            <div className="font-mono text-sm font-bold text-white tabular-nums">
+              {pushups}
+            </div>
+            <div className="text-[9px] uppercase tracking-wider text-zinc-500">
+              Push-Ups
+            </div>
+          </div>
+          <div className="rounded-xl border border-white/[0.06] bg-[#09090B] py-2.5">
+            <div className="font-mono text-sm font-bold text-[#00D8FF] tabular-nums">
               {avgFormPct}%
             </div>
-            <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+            <div className="text-[9px] uppercase tracking-wider text-zinc-500">
               Form
             </div>
           </div>
           <div className="rounded-xl border border-white/[0.06] bg-[#09090B] py-2.5">
-            <div className="font-mono text-base font-bold text-[#FACC15] tabular-nums">
+            <div className="font-mono text-sm font-bold text-[#FACC15] tabular-nums">
               {bestCombo}x
             </div>
-            <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+            <div className="text-[9px] uppercase tracking-wider text-zinc-500">
               Combo
             </div>
           </div>

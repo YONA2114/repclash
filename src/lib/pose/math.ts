@@ -1,4 +1,4 @@
-import type { CompactPosePacket, NormalizedPoint } from "@/types/game";
+import type { CompactPosePacket, ExerciseKind, NormalizedPoint } from "@/types/game";
 
 // MediaPipe BlazePose 33-landmark indices
 export const LM = {
@@ -149,13 +149,13 @@ export function dequantizeCompactPose(
 }
 
 /**
- * Generates an articulated 33-landmark pose performing a squat or sit-up.
+ * Generates an articulated 33-landmark pose performing a squat, sit-up, or push-up.
  * Used for both Demo/Simulator mode and live AI Opponent animation mirror.
- * @param exercise "squat" | "situp"
- * @param depth 0 = rest/standing/flat, 1 = bottom squat / top crunch
+ * @param exercise "squat" | "situp" | "pushup"
+ * @param depth 0 = rest/standing/flat/high plank, 1 = bottom squat / top crunch / chest near floor
  */
 export function synthesizePose(
-  exercise: "squat" | "situp",
+  exercise: ExerciseKind,
   depth: number
 ): NormalizedPoint[] {
   const t = clamp(depth, 0, 1);
@@ -190,7 +190,7 @@ export function synthesizePose(
     pts[LM.RIGHT_KNEE] = { x: 0.5 + kneeSpread, y: kneeY, visibility: 0.99 };
     pts[LM.LEFT_ANKLE] = { x: 0.5 - ankleSpread, y: ankleY, visibility: 0.99 };
     pts[LM.RIGHT_ANKLE] = { x: 0.5 + ankleSpread, y: ankleY, visibility: 0.99 };
-  } else {
+  } else if (exercise === "situp") {
     // Side-profile sit-up: lying facing right, knees bent
     const hipX = 0.49;
     const hipY = 0.72;
@@ -223,6 +223,67 @@ export function synthesizePose(
     pts[LM.RIGHT_KNEE] = { x: kneeX + 0.01, y: kneeY + 0.01, visibility: 0.9 };
     pts[LM.LEFT_ANKLE] = { x: ankleX, y: ankleY, visibility: 0.99 };
     pts[LM.RIGHT_ANKLE] = { x: ankleX, y: ankleY + 0.01, visibility: 0.9 };
+  } else {
+    // Side-profile push-up facing right: rigid plank pivoting above fixed hands
+    // Uses 2-bone IK so shoulder->elbow->wrist bends accurately from ~166 deg to ~80 deg.
+    const wristX = 0.67;
+    const wristY = 0.78;
+    const armLen = 0.135; // upper arm & forearm length (max reach 0.270)
+    const plankLen = 0.54; // shoulder to ankle straight line
+    const ankleY = 0.78;
+
+    // Top plank shoulder directly above hands (~0.268 away -> ~166 deg elbow)
+    // Bottom plank chest lowers smoothly toward floor (~0.174 away -> ~80 deg elbow)
+    const shoulderX = 0.648 + t * 0.022;
+    const shoulderY = 0.513 + t * 0.093;
+
+    // Rigid ankle along floor plane
+    const dyPlank = ankleY - shoulderY;
+    const dxPlank = Math.sqrt(Math.max(0.05, plankLen * plankLen - dyPlank * dyPlank));
+    const ankleX = Math.max(0.1, shoulderX - dxPlank);
+
+    const hipX = shoulderX + (ankleX - shoulderX) * 0.48;
+    const hipY = shoulderY + (ankleY - shoulderY) * 0.48;
+    const kneeX = shoulderX + (ankleX - shoulderX) * 0.75;
+    const kneeY = shoulderY + (ankleY - shoulderY) * 0.75;
+
+    // Head extended straight ahead of plank line
+    const dirX = (shoulderX - ankleX) / plankLen;
+    const dirY = (shoulderY - ankleY) / plankLen;
+    const headX = shoulderX + dirX * 0.095;
+    const headY = shoulderY + dirY * 0.095 - 0.015;
+
+    // 2-bone IK elbow bending backward (toward hip / left side)
+    const vx = wristX - shoulderX;
+    const vy = wristY - shoulderY;
+    const dRaw = Math.hypot(vx, vy);
+    const d = clamp(dRaw, 0.06, armLen * 2 - 0.002);
+    const midX = shoulderX + (vx / Math.max(dRaw, 1e-4)) * (d / 2);
+    const midY = shoulderY + (vy / Math.max(dRaw, 1e-4)) * (d / 2);
+    const h = Math.sqrt(Math.max(0, armLen * armLen - (d / 2) * (d / 2)));
+    // Normal pointing backward (-x direction when shoulder is above wrist)
+    let nx = -vy / Math.max(dRaw, 1e-4);
+    let ny = vx / Math.max(dRaw, 1e-4);
+    if (nx > 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    const elbowX = midX + nx * h;
+    const elbowY = midY + ny * h;
+
+    pts[LM.NOSE] = { x: headX, y: headY, visibility: 0.99 };
+    pts[LM.LEFT_SHOULDER] = { x: shoulderX, y: shoulderY, visibility: 0.99 };
+    pts[LM.RIGHT_SHOULDER] = { x: shoulderX, y: shoulderY + 0.01, visibility: 0.9 };
+    pts[LM.LEFT_ELBOW] = { x: elbowX, y: elbowY, visibility: 0.99 };
+    pts[LM.RIGHT_ELBOW] = { x: elbowX + 0.01, y: elbowY + 0.01, visibility: 0.9 };
+    pts[LM.LEFT_WRIST] = { x: wristX, y: wristY, visibility: 0.99 };
+    pts[LM.RIGHT_WRIST] = { x: wristX + 0.01, y: wristY, visibility: 0.9 };
+    pts[LM.LEFT_HIP] = { x: hipX, y: hipY, visibility: 0.99 };
+    pts[LM.RIGHT_HIP] = { x: hipX, y: hipY + 0.01, visibility: 0.9 };
+    pts[LM.LEFT_KNEE] = { x: kneeX, y: kneeY, visibility: 0.99 };
+    pts[LM.RIGHT_KNEE] = { x: kneeX, y: kneeY + 0.01, visibility: 0.9 };
+    pts[LM.LEFT_ANKLE] = { x: ankleX, y: ankleY, visibility: 0.99 };
+    pts[LM.RIGHT_ANKLE] = { x: ankleX, y: ankleY, visibility: 0.9 };
   }
 
   return pts;

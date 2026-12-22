@@ -33,34 +33,46 @@ export const CATEGORIES: Record<CategoryId, CategoryMeta> = {
     raceTarget: 20,
     setupTip: "Place camera low on your side profile so shoulders, hips, and knees stay in frame.",
   },
+  pushups: {
+    id: "pushups",
+    name: "Upper Body · Push-Ups",
+    shortName: "Push-Ups",
+    tagline: "Elbow-angle depth tracking from full plank lockout to chest near floor.",
+    accent: "#10B981",
+    accentMuted: "rgba(16, 185, 129, 0.14)",
+    exercises: ["pushup"],
+    raceTarget: 20,
+    setupTip: "Place camera low to your side or angled 45° so wrists, elbows, shoulders, and hips stay visible.",
+  },
   hybrid: {
     id: "hybrid",
     name: "Hybrid · Iron Circuit",
     shortName: "Hybrid",
-    tagline: "Alternating blocks: 10 Squats then 10 Sit-Ups with live switch cues.",
+    tagline: "Alternating blocks: 10 Squats, 10 Sit-Ups, then 10 Push-Ups with live switch cues.",
     accent: "#00D8FF",
     accentMuted: "rgba(0, 216, 255, 0.14)",
-    exercises: ["squat", "situp"],
+    exercises: ["squat", "situp", "pushup"],
     raceTarget: 30,
     hybridBlockSize: 10,
-    setupTip: "Angle camera slightly sideways so both standing squats and floor sit-ups stay visible.",
+    setupTip: "Angle camera slightly sideways so standing squats, floor sit-ups, and plank push-ups stay visible.",
   },
   freeform: {
     id: "freeform",
     name: "Mixed · Total Reps",
     shortName: "Mixed",
-    tagline: "Squats and sit-ups both count simultaneously. Alternate for combo bonus.",
+    tagline: "Squats, sit-ups, and push-ups all count. Alternate moves for combo bonus.",
     accent: "#FACC15",
     accentMuted: "rgba(250, 204, 21, 0.14)",
-    exercises: ["squat", "situp"],
+    exercises: ["squat", "situp", "pushup"],
     raceTarget: 30,
-    setupTip: "Mix disciplines freely — switching every few reps multiplies your battle score.",
+    setupTip: "Mix disciplines freely — switching between movements multiplies your battle score.",
   },
 };
 
 export const CATEGORY_LIST: CategoryMeta[] = [
   CATEGORIES.squats,
   CATEGORIES.situps,
+  CATEGORIES.pushups,
   CATEGORIES.hybrid,
   CATEGORIES.freeform,
 ];
@@ -91,7 +103,7 @@ export const MODES: Record<BattleModeId, ModeMeta> = {
     isPrivate: false,
     rewardMultiplier: 1.15,
     rules: [
-      "25 Squats / 20 Sit-Ups / 30 Hybrid or Mixed",
+      "25 Squats / 20 Sit-Ups / 20 Push-Ups / 30 Hybrid or Mixed",
       "Real-time lead meter shows exact rep gap",
       "Shallow reps do not increment the target race counter",
     ],
@@ -271,6 +283,15 @@ export const ACHIEVEMENT_BADGES: AchievementBadge[] = [
     rewardXp: 180,
   },
   {
+    id: "pushup_40",
+    name: "Iron Chest",
+    description: "Log 40 verified push-ups across any mode.",
+    icon: "Shield",
+    requirementLabel: "40 push-ups",
+    rewardCoins: 150,
+    rewardXp: 180,
+  },
+  {
     id: "first_win",
     name: "First Clash",
     description: "Win your first arena battle.",
@@ -335,6 +356,7 @@ export const BOT_ROSTER: Record<
     eloRange: [number, number];
     squatSecPerRep: [number, number];
     situpSecPerRep: [number, number];
+    pushupSecPerRep: [number, number];
     perfectRate: number;
     avatarColor: string;
     title: string;
@@ -345,6 +367,7 @@ export const BOT_ROSTER: Record<
     eloRange: [960, 1080],
     squatSecPerRep: [2.8, 3.8],
     situpSecPerRep: [3.2, 4.3],
+    pushupSecPerRep: [2.9, 3.9],
     perfectRate: 0.45,
     avatarColor: "#00D8FF",
     title: "Rookie AI",
@@ -354,6 +377,7 @@ export const BOT_ROSTER: Record<
     eloRange: [1180, 1360],
     squatSecPerRep: [2.0, 2.75],
     situpSecPerRep: [2.4, 3.2],
+    pushupSecPerRep: [2.1, 2.85],
     perfectRate: 0.68,
     avatarColor: "#FF5A36",
     title: "Athlete AI",
@@ -363,6 +387,7 @@ export const BOT_ROSTER: Record<
     eloRange: [1520, 1780],
     squatSecPerRep: [1.55, 2.15],
     situpSecPerRep: [1.85, 2.45],
+    pushupSecPerRep: [1.6, 2.2],
     perfectRate: 0.84,
     avatarColor: "#FACC15",
     title: "Apex AI",

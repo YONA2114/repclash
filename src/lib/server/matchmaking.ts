@@ -58,6 +58,7 @@ export function createPlayerState(
     skeletonColor: input.skeletonColor || "#C8FF00",
     squats: 0,
     situps: 0,
+    pushups: 0,
     totalReps: 0,
     score: 0,
     perfectReps: 0,
@@ -65,7 +66,8 @@ export function createPlayerState(
     avgFormPct: 100,
     rpm: 0,
     phase: "READY",
-    currentExercise: category === "situps" ? "situp" : "squat",
+    currentExercise:
+      category === "situps" ? "situp" : category === "pushups" ? "pushup" : "squat",
     depthPct: 0,
     compactPose: [],
     connected: true,
@@ -84,7 +86,8 @@ export function createBotPlayer(
     spec.eloRange[0] +
     Math.round(Math.random() * (spec.eloRange[1] - spec.eloRange[0]));
   const now = Date.now();
-  const initialExercise: ExerciseKind = category === "situps" ? "situp" : "squat";
+  const initialExercise: ExerciseKind =
+    category === "situps" ? "situp" : category === "pushups" ? "pushup" : "squat";
   return {
     playerId: `bot_${difficulty}_${Math.random().toString(36).slice(2, 8)}`,
     name,
@@ -98,6 +101,7 @@ export function createBotPlayer(
     skeletonColor: spec.avatarColor,
     squats: 0,
     situps: 0,
+    pushups: 0,
     totalReps: 0,
     score: 0,
     perfectReps: 0,
@@ -159,7 +163,9 @@ export function advanceRoomState(room: MatchRoom, now = Date.now()): MatchRoom {
       const baseSec =
         room.category === "situps"
           ? (spec.situpSecPerRep[0] + spec.situpSecPerRep[1]) / 2
-          : (spec.squatSecPerRep[0] + spec.squatSecPerRep[1]) / 2;
+          : room.category === "pushups"
+            ? (spec.pushupSecPerRep[0] + spec.pushupSecPerRep[1]) / 2
+            : (spec.squatSecPerRep[0] + spec.squatSecPerRep[1]) / 2;
 
       // Slight organic tempo curve using deterministic sine ripple
       const seedShift = (p.elo % 17) * 0.13;
@@ -170,6 +176,7 @@ export function advanceRoomState(room: MatchRoom, now = Date.now()): MatchRoom {
 
       let squats = 0;
       let situps = 0;
+      let pushups = 0;
       let currentEx: ExerciseKind = "squat";
       if (room.category === "squats") {
         squats = completedReps;
@@ -177,20 +184,25 @@ export function advanceRoomState(room: MatchRoom, now = Date.now()): MatchRoom {
       } else if (room.category === "situps") {
         situps = completedReps;
         currentEx = "situp";
+      } else if (room.category === "pushups") {
+        pushups = completedReps;
+        currentEx = "pushup";
       } else if (room.category === "hybrid") {
         const block = CATEGORIES.hybrid.hybridBlockSize ?? 10;
-        const fullCycles = Math.floor(completedReps / (block * 2));
-        const rem = completedReps % (block * 2);
+        const fullCycles = Math.floor(completedReps / (block * 3));
+        const rem = completedReps % (block * 3);
         squats = fullCycles * block + Math.min(rem, block);
-        situps = fullCycles * block + Math.max(0, rem - block);
-        currentEx = rem < block ? "squat" : "situp";
+        situps = fullCycles * block + Math.max(0, Math.min(rem - block, block));
+        pushups = fullCycles * block + Math.max(0, rem - block * 2);
+        currentEx = rem < block ? "squat" : rem < block * 2 ? "situp" : "pushup";
       } else {
-        // freeform alternates every 5 reps
-        const fullCycles = Math.floor(completedReps / 10);
-        const rem = completedReps % 10;
+        // freeform alternates every 5 reps across squat -> situp -> pushup
+        const fullCycles = Math.floor(completedReps / 15);
+        const rem = completedReps % 15;
         squats = fullCycles * 5 + Math.min(rem, 5);
-        situps = fullCycles * 5 + Math.max(0, rem - 5);
-        currentEx = rem < 5 ? "squat" : "situp";
+        situps = fullCycles * 5 + Math.max(0, Math.min(rem - 5, 5));
+        pushups = fullCycles * 5 + Math.max(0, rem - 10);
+        currentEx = rem < 5 ? "squat" : rem < 10 ? "situp" : "pushup";
       }
 
       const perfectReps = Math.floor(completedReps * spec.perfectRate);
@@ -204,6 +216,7 @@ export function advanceRoomState(room: MatchRoom, now = Date.now()): MatchRoom {
       const depthWave = Math.pow(Math.sin(frac * Math.PI), 1.35);
       p.squats = squats;
       p.situps = situps;
+      p.pushups = pushups;
       p.totalReps = completedReps;
       p.perfectReps = perfectReps;
       p.combo = combo;

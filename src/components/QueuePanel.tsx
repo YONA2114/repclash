@@ -179,7 +179,7 @@ export function QueuePanel({
                   key={cat.id}
                   type="button"
                   onClick={() => onCategoryChange(cat.id)}
-                  className={`rounded-2xl border p-4 text-left transition-all ${
+                  className={`rounded-2xl border p-4 text-left transition-all last:sm:col-span-2 ${
                     selected
                       ? "bg-white/[0.05] shadow-lg"
                       : "border-white/[0.08] bg-[#09090B]/70 hover:border-white/20"

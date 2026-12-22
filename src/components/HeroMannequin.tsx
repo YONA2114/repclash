@@ -24,7 +24,7 @@ export function HeroMannequin() {
     const loop = (now: number) => {
       const ex = exerciseRef.current;
       const elapsed = (now - start) / 1000;
-      const period = ex === "squat" ? 2.1 : 2.35;
+      const period = ex === "squat" ? 2.1 : ex === "situp" ? 2.35 : 1.95;
       const cycle = (elapsed % period) / period;
       const depth = Math.pow(Math.sin(cycle * Math.PI), 1.3);
 
@@ -38,7 +38,9 @@ export function HeroMannequin() {
       const angle =
         ex === "squat"
           ? angleBetween(pts[LM.LEFT_HIP], pts[LM.LEFT_KNEE], pts[LM.LEFT_ANKLE])
-          : angleBetween(pts[LM.LEFT_SHOULDER], pts[LM.LEFT_HIP], pts[LM.LEFT_KNEE]);
+          : ex === "situp"
+            ? angleBetween(pts[LM.LEFT_SHOULDER], pts[LM.LEFT_HIP], pts[LM.LEFT_KNEE])
+            : angleBetween(pts[LM.LEFT_SHOULDER], pts[LM.LEFT_ELBOW], pts[LM.LEFT_WRIST]);
 
       const canvas = canvasRef.current;
       if (canvas) {
@@ -49,7 +51,7 @@ export function HeroMannequin() {
             canvas.width,
             canvas.height,
             packet,
-            ex === "squat" ? "#C8FF00" : "#FF5A36",
+            ex === "squat" ? "#C8FF00" : ex === "situp" ? "#FF5A36" : "#10B981",
             { pulse: depth > 0.85, backgroundGrid: true }
           );
         }
@@ -71,7 +73,12 @@ export function HeroMannequin() {
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  const accent = exercise === "squat" ? "#C8FF00" : "#FF5A36";
+  const accent =
+    exercise === "squat"
+      ? "#C8FF00"
+      : exercise === "situp"
+        ? "#FF5A36"
+        : "#10B981";
 
   return (
     <div className="relative overflow-hidden rounded-3xl border border-white/[0.1] bg-[#111114]/90 p-5 shadow-[0_24px_80px_rgba(0,0,0,0.65)]">
@@ -105,6 +112,17 @@ export function HeroMannequin() {
             }`}
           >
             Sit-Ups
+          </button>
+          <button
+            type="button"
+            onClick={() => setExercise("pushup")}
+            className={`rounded-full px-3 py-1 transition ${
+              exercise === "pushup"
+                ? "bg-[#10B981] text-[#09090B]"
+                : "text-zinc-400 hover:text-white"
+            }`}
+          >
+            Push-Ups
           </button>
         </div>
       </div>

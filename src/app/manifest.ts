@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "REPCLASH — AI Motion Fitness Arena",
     short_name: "REPCLASH",
     description:
-      "Track squats and sit-ups live with on-device AI pose tracking, battle players worldwide, and earn daily rewards.",
+      "Track squats, sit-ups, and push-ups live with on-device AI pose tracking, battle players worldwide, and earn daily rewards.",
     start_url: "/",
     display: "standalone",
     orientation: "portrait",

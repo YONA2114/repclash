@@ -48,6 +48,7 @@ export function createDefaultProfile(): PlayerProfile {
     stats: {
       totalSquats: 0,
       totalSitups: 0,
+      totalPushups: 0,
       totalReps: 0,
       totalPerfectReps: 0,
       cameraVerifiedReps: 0,

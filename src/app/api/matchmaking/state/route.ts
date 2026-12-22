@@ -15,6 +15,7 @@ export async function POST(req: NextRequest) {
       playerId?: string;
       squats?: number;
       situps?: number;
+      pushups?: number;
       totalReps?: number;
       score?: number;
       perfectReps?: number;
@@ -44,6 +45,7 @@ export async function POST(req: NextRequest) {
       player.lastSeenAt = now;
       if (typeof body.squats === "number") player.squats = Math.max(0, Math.min(2000, body.squats));
       if (typeof body.situps === "number") player.situps = Math.max(0, Math.min(2000, body.situps));
+      if (typeof body.pushups === "number") player.pushups = Math.max(0, Math.min(2000, body.pushups));
       if (typeof body.totalReps === "number") {
         if (body.totalReps > player.totalReps) player.lastRepAt = now;
         player.totalReps = Math.max(0, Math.min(4000, body.totalReps));

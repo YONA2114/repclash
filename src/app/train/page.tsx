@@ -34,6 +34,7 @@ export default function TrainPage() {
   const [bankedResult, setBankedResult] = useState<{
     squats: number;
     situps: number;
+    pushups: number;
     coins: number;
     xp: number;
   } | null>(null);
@@ -56,10 +57,11 @@ export default function TrainPage() {
   const bankSession = () => {
     const squats = snap?.squats ?? 0;
     const situps = snap?.situps ?? 0;
-    if (squats + situps <= 0) {
+    const pushups = snap?.pushups ?? 0;
+    if (squats + situps + pushups <= 0) {
       pushToast({
         title: "No reps logged yet",
-        subtitle: "Complete a squat or sit-up before saving.",
+        subtitle: "Complete a squat, sit-up, or push-up before saving.",
         tone: "coral",
       });
       return;
@@ -67,12 +69,13 @@ export default function TrainPage() {
     const rewards = recordTrainingSession({
       squats,
       situps,
+      pushups,
       perfectReps: snap?.perfectReps ?? 0,
       bestCombo: snap?.bestCombo ?? 0,
       source,
       durationSec: Math.max(10, elapsedSec),
     });
-    setBankedResult({ squats, situps, ...rewards });
+    setBankedResult({ squats, situps, pushups, ...rewards });
     pushToast({
       title: "Session Saved!",
       subtitle: `+${rewards.coins} RC · +${rewards.xp} XP`,
@@ -177,24 +180,30 @@ export default function TrainPage() {
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-2 text-center pt-1">
+            <div className="grid grid-cols-4 gap-1.5 text-center pt-1">
               <div className="rounded-xl border border-white/[0.06] bg-[#09090B] py-2.5">
-                <div className="font-mono text-lg font-bold text-white tabular-nums">
+                <div className="font-mono text-base font-bold text-white tabular-nums">
                   {snap?.squats ?? 0}
                 </div>
-                <div className="text-[10px] uppercase tracking-wider text-zinc-500">Squats</div>
+                <div className="text-[9px] uppercase tracking-wider text-zinc-500">Squats</div>
               </div>
               <div className="rounded-xl border border-white/[0.06] bg-[#09090B] py-2.5">
-                <div className="font-mono text-lg font-bold text-white tabular-nums">
+                <div className="font-mono text-base font-bold text-white tabular-nums">
                   {snap?.situps ?? 0}
                 </div>
-                <div className="text-[10px] uppercase tracking-wider text-zinc-500">Sit-Ups</div>
+                <div className="text-[9px] uppercase tracking-wider text-zinc-500">Sit-Ups</div>
               </div>
               <div className="rounded-xl border border-white/[0.06] bg-[#09090B] py-2.5">
-                <div className="font-mono text-lg font-bold text-[#00D8FF] tabular-nums">
+                <div className="font-mono text-base font-bold text-white tabular-nums">
+                  {snap?.pushups ?? 0}
+                </div>
+                <div className="text-[9px] uppercase tracking-wider text-zinc-500">Push-Ups</div>
+              </div>
+              <div className="rounded-xl border border-white/[0.06] bg-[#09090B] py-2.5">
+                <div className="font-mono text-base font-bold text-[#00D8FF] tabular-nums">
                   {snap?.avgFormPct ?? 100}%
                 </div>
-                <div className="text-[10px] uppercase tracking-wider text-zinc-500">Form</div>
+                <div className="text-[9px] uppercase tracking-wider text-zinc-500">Form</div>
               </div>
             </div>
 

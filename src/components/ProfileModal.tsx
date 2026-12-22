@@ -161,24 +161,30 @@ export function ProfileModal() {
               style={{ width: `${xpPct}%` }}
             />
           </div>
-          <div className="grid grid-cols-3 gap-2 mt-3 text-center">
+          <div className="grid grid-cols-4 gap-1.5 mt-3 text-center">
             <div>
               <div className="font-mono text-sm font-bold text-white tabular-nums">
                 {profile.stats.totalSquats}
               </div>
-              <div className="text-[10px] uppercase tracking-wider text-zinc-500">Squats</div>
+              <div className="text-[9px] uppercase tracking-wider text-zinc-500">Squats</div>
             </div>
             <div>
               <div className="font-mono text-sm font-bold text-white tabular-nums">
                 {profile.stats.totalSitups}
               </div>
-              <div className="text-[10px] uppercase tracking-wider text-zinc-500">Sit-Ups</div>
+              <div className="text-[9px] uppercase tracking-wider text-zinc-500">Sit-Ups</div>
+            </div>
+            <div>
+              <div className="font-mono text-sm font-bold text-white tabular-nums">
+                {profile.stats.totalPushups ?? 0}
+              </div>
+              <div className="text-[9px] uppercase tracking-wider text-zinc-500">Push-Ups</div>
             </div>
             <div>
               <div className="font-mono text-sm font-bold text-white tabular-nums">
                 {profile.stats.matchesWon}/{profile.stats.matchesPlayed}
               </div>
-              <div className="text-[10px] uppercase tracking-wider text-zinc-500">Wins</div>
+              <div className="text-[9px] uppercase tracking-wider text-zinc-500">Wins</div>
             </div>
           </div>
         </div>

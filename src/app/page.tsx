@@ -56,7 +56,7 @@ export default function HomePage() {
         <div>
           <div className="inline-flex items-center gap-2 rounded-full border border-[#C8FF00]/30 bg-[#C8FF00]/10 px-3 py-1 text-[10px] sm:text-[11px] font-mono uppercase tracking-[0.16em] text-[#C8FF00]">
             <Camera className="h-3.5 w-3.5" />
-            Real-Time AI Squat & Sit-Up Arena
+            Real-Time AI Squat, Sit-Up & Push-Up Arena
           </div>
 
           <h1 className="mt-4 sm:mt-5 font-display text-5xl sm:text-7xl lg:text-[84px] font-extrabold uppercase tracking-tight leading-[0.92] text-white">
@@ -66,7 +66,7 @@ export default function HomePage() {
           </h1>
 
           <p className="mt-5 max-w-xl text-base sm:text-lg text-zinc-400 leading-relaxed">
-            Real-time browser motion tracking counts every verified squat and sit-up from your camera — no wearables, no video uploaded. Matchmake online across battle modes, chase daily streaks, and climb the ranks.
+            Real-time browser motion tracking counts every verified squat, sit-up, and push-up from your camera — no wearables, no video uploaded. Matchmake online across battle modes, chase daily streaks, and climb the ranks.
           </p>
 
           <div className="mt-7 flex flex-wrap items-center gap-3">
@@ -214,7 +214,7 @@ export default function HomePage() {
               <Link
                 key={cat.id}
                 href={`/arena?cat=${cat.id}&mode=${selectedMode}`}
-                className="group rounded-3xl border border-white/[0.08] bg-[#111114] p-5 hover:border-white/25 transition-all flex flex-col justify-between"
+                className="group rounded-3xl border border-white/[0.08] bg-[#111114] p-5 hover:border-white/25 transition-all flex flex-col justify-between last:sm:col-span-2"
               >
                 <div>
                   <div className="flex items-center justify-between">

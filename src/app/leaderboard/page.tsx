@@ -7,7 +7,7 @@ import { CATEGORIES, getInitials, getRankInfo, MODES } from "@/lib/catalog";
 import { usePlayer } from "@/components/PlayerProvider";
 import type { LeaderboardEntry } from "@/types/game";
 
-type SortKey = "elo" | "totalReps" | "totalSquats" | "totalSitups";
+type SortKey = "elo" | "totalReps" | "totalSquats" | "totalSitups" | "totalPushups";
 
 export default function LeaderboardPage() {
   const { profile, hydrated, authUser } = usePlayer();
@@ -71,6 +71,7 @@ export default function LeaderboardPage() {
               { id: "totalReps", label: "Total Reps" },
               { id: "totalSquats", label: "Squats" },
               { id: "totalSitups", label: "Sit-Ups" },
+              { id: "totalPushups", label: "Push-Ups" },
             ].map((opt) => (
               <button
                 key={opt.id}
@@ -106,7 +107,7 @@ export default function LeaderboardPage() {
 
       {/* Table */}
       <div className="overflow-x-auto rounded-3xl border border-white/[0.08] bg-[#111114]">
-        <table className="w-full min-w-[640px] text-left">
+        <table className="w-full min-w-[720px] text-left">
           <thead>
             <tr className="border-b border-white/[0.08] text-[10px] font-mono uppercase tracking-wider text-zinc-500">
               <th className="py-3.5 pl-5 pr-2 w-16">Rank</th>
@@ -115,6 +116,7 @@ export default function LeaderboardPage() {
               <th className="py-3.5 px-3 text-right">ELO</th>
               <th className="py-3.5 px-3 text-right">Squats</th>
               <th className="py-3.5 px-3 text-right">Sit-Ups</th>
+              <th className="py-3.5 px-3 text-right">Push-Ups</th>
               <th className="py-3.5 px-3 text-right">Total</th>
               <th className="py-3.5 pl-3 pr-5 text-right">W/M</th>
             </tr>
@@ -122,13 +124,13 @@ export default function LeaderboardPage() {
           <tbody className="divide-y divide-white/[0.05]">
             {loading ? (
               <tr>
-                <td colSpan={8} className="py-12 text-center text-sm text-zinc-500">
+                <td colSpan={9} className="py-12 text-center text-sm text-zinc-500">
                   Loading global standings...
                 </td>
               </tr>
             ) : ranked.length === 0 ? (
               <tr>
-                <td colSpan={8} className="py-14 text-center">
+                <td colSpan={9} className="py-14 text-center">
                   <div className="text-sm font-semibold text-white">
                     Season Reset — Be the First on the Global Board!
                   </div>
@@ -219,6 +221,9 @@ export default function LeaderboardPage() {
                     <td className="py-3.5 px-3 text-right font-mono text-sm text-zinc-300 tabular-nums">
                       {entry.totalSitups.toLocaleString()}
                     </td>
+                    <td className="py-3.5 px-3 text-right font-mono text-sm text-zinc-300 tabular-nums">
+                      {(entry.totalPushups ?? 0).toLocaleString()}
+                    </td>
                     <td className="py-3.5 px-3 text-right font-mono text-sm font-semibold text-[#C8FF00] tabular-nums">
                       {entry.totalReps.toLocaleString()}
                     </td>
@@ -273,7 +278,7 @@ export default function LeaderboardPage() {
                       </span>
                     </div>
                     <div className="text-[11px] font-mono text-zinc-500">
-                      {m.squats} squats · {m.situps} sit-ups · {m.avgFormPct}% form
+                      {m.squats} squats · {m.situps} sit-ups · {m.pushups ?? 0} push-ups · {m.avgFormPct}% form
                     </div>
                   </div>
                 </div>

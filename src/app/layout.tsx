@@ -36,7 +36,7 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: "REPCLASH — AI Motion Fitness Battle Arena",
   description:
-    "Track squats and sit-ups live with browser AI pose detection, matchmake into real-time fitness battles across modes and categories, and crush daily challenges for rewards.",
+    "Track squats, sit-ups, and push-ups live with browser AI pose detection, matchmake into real-time fitness battles across modes and categories, and crush daily challenges for rewards.",
   applicationName: "REPCLASH",
   appleWebApp: {
     capable: true,

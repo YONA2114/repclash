@@ -46,6 +46,16 @@ const DAILY_POOL: Omit<ChallengeDefinition, "id" | "scope">[] = [
     categoryHint: "situps",
   },
   {
+    title: "Chest Surge",
+    description: "Complete 15 tracked push-ups with full elbow lockout.",
+    metric: "pushups",
+    target: 15,
+    rewardCoins: 130,
+    rewardXp: 160,
+    accent: "#10B981",
+    categoryHint: "pushups",
+  },
+  {
     title: "Precision Form",
     description: "Score 10 PERFECT-depth reps across any movement.",
     metric: "perfectReps",
@@ -100,8 +110,8 @@ const DAILY_POOL: Omit<ChallengeDefinition, "id" | "scope">[] = [
 export function getDailyChallenges(dateKey = getTodayKey()): ChallengeDefinition[] {
   const seed = hashSeed(`repclash-daily-${dateKey}`);
   const indices = new Set<number>();
-  // Guarantee squat & sit-up & battle variety every day
-  indices.add(seed % 2 === 0 ? 0 : 1);
+  // Guarantee squat, sit-up, or push-up variety every day
+  indices.add(seed % 3);
   let cursor = seed;
   while (indices.size < 4) {
     cursor = Math.imul(cursor ^ 0x9e3779b9, 1664525) + 1013904223;
@@ -117,7 +127,7 @@ export function getDailyChallenges(dateKey = getTodayKey()): ChallengeDefinition
     id: `b-${dateKey}`,
     scope: "bounty",
     title: "Daily Grand Bounty",
-    description: "Log 45 combined squats and sit-ups before midnight reset.",
+    description: "Log 45 combined squats, sit-ups, and push-ups before midnight reset.",
     metric: "totalReps",
     target: 45,
     rewardCoins: 320,
@@ -135,7 +145,7 @@ export function getWeeklyChallenges(weekKey = getWeekKey()): ChallengeDefinition
       id: `w-${weekKey}-0`,
       scope: "weekly",
       title: "Volume Athlete",
-      description: "Complete 150 total reps across squats and sit-ups this week.",
+      description: "Complete 150 total reps across squats, sit-ups, and push-ups this week.",
       metric: "totalReps",
       target: 150,
       rewardCoins: 550,

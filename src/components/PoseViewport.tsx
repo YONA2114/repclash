@@ -66,7 +66,7 @@ export function PoseViewport({
   const [autoDemo, setAutoDemo] = useState(false);
   const [demoHold, setDemoHold] = useState(false);
   const [freeformDemoEx, setFreeformDemoEx] = useState<ExerciseKind>(
-    category === "situps" ? "situp" : "squat"
+    category === "situps" ? "situp" : category === "pushups" ? "pushup" : "squat"
   );
   const [hud, setHud] = useState<PoseEngineSnapshot>(() =>
     new RepEngine(category, sensitivity).process(null, 0, false)
@@ -124,7 +124,8 @@ export function PoseViewport({
     if (resetSignal > 0) {
       engineRef.current.reset();
       prevRepTimeRef.current = 0;
-      prevHybridTargetRef.current = category === "situps" ? "situp" : "squat";
+      prevHybridTargetRef.current =
+        category === "situps" ? "situp" : category === "pushups" ? "pushup" : "squat";
       const fresh = engineRef.current.process(null, performance.now(), false);
       setHud(fresh);
       onSnapshotRef.current(fresh);
@@ -273,7 +274,9 @@ export function PoseViewport({
               ? `${snap.lastRep.combo}x COMBO`
               : snap.lastRep.exercise === "squat"
                 ? "SQUAT LOCKED"
-                : "SIT-UP LOCKED",
+                : snap.lastRep.exercise === "situp"
+                  ? "SIT-UP LOCKED"
+                  : "PUSH-UP LOCKED",
           tone: snap.lastRep.quality === "PERFECT" ? "cyan" : "volt",
         });
       } else {
@@ -335,9 +338,11 @@ export function PoseViewport({
             ? "squat"
             : category === "situps"
               ? "situp"
-              : category === "hybrid"
-                ? prevHybridTargetRef.current
-                : freeformExRef.current;
+              : category === "pushups"
+                ? "pushup"
+                : category === "hybrid"
+                  ? prevHybridTargetRef.current
+                  : freeformExRef.current;
 
         const pts = synthesizePose(expectedEx, demoDepthRef.current);
         const snap = engineRef.current.process(pts, now, activeRef.current);
@@ -590,7 +595,13 @@ export function PoseViewport({
           <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center">
             <div className="animate-slide-up rounded-2xl border border-[#00D8FF]/60 bg-[#00D8FF]/20 px-6 py-2.5 backdrop-blur-md shadow-[0_0_40px_rgba(0,216,255,0.45)]">
               <div className="font-display text-2xl sm:text-3xl font-extrabold uppercase tracking-wider text-white">
-                Switch To {hud.targetExercise === "squat" ? "Squats" : "Sit-Ups"}!
+                Switch To{" "}
+                {hud.targetExercise === "squat"
+                  ? "Squats"
+                  : hud.targetExercise === "situp"
+                    ? "Sit-Ups"
+                    : "Push-Ups"}
+                !
               </div>
             </div>
           </div>
@@ -647,7 +658,11 @@ export function PoseViewport({
                 {category === "freeform" ? "Live Move" : "Active Target"}
               </div>
               <div className="font-display text-xl font-bold uppercase leading-none text-white">
-                {hud.exercise === "squat" ? "Squats" : "Sit-Ups"}
+                {hud.exercise === "squat"
+                  ? "Squats"
+                  : hud.exercise === "situp"
+                    ? "Sit-Ups"
+                    : "Push-Ups"}
               </div>
             </div>
             <div className="h-7 w-px bg-white/10" />
@@ -723,6 +738,17 @@ export function PoseViewport({
                   }`}
                 >
                   Sit-Up
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFreeformDemoEx("pushup")}
+                  className={`rounded-md px-2.5 py-1 ${
+                    freeformDemoEx === "pushup"
+                      ? "bg-[#10B981] text-[#09090B]"
+                      : "text-zinc-400"
+                  }`}
+                >
+                  Push-Up
                 </button>
               </div>
             )}
