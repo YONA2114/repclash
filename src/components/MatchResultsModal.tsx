@@ -65,8 +65,8 @@ export function MatchResultsModal({
         : "DEFEAT";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
-      <div className="animate-slide-up w-full max-w-lg rounded-3xl border border-white/[0.12] bg-[#111114] p-6 sm:p-7 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md overflow-y-auto">
+      <div className="animate-slide-up w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl border border-white/[0.12] bg-[#111114] p-5 sm:p-7 shadow-2xl">
         <div className="text-center">
           <div
             className="mx-auto mb-3 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-mono uppercase tracking-[0.18em]"

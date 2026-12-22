@@ -28,12 +28,17 @@
   --font-mono: var(--font-jetbrains), monospace;
 }
 
-html,
+html {
+  background-color: var(--bg-obsidian);
+  color: var(--text-primary);
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
   background-color: var(--bg-obsidian);
   color: var(--text-primary);
-  overflow-x: hidden;
-  overscroll-behavior-y: none;
+  min-height: 100dvh;
+  overflow-x: clip;
   -webkit-tap-highlight-color: transparent;
 }
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = "repclash-shell-v1";
+const CACHE_NAME = "repclash-shell-v2";
 const SHELL_URLS = ["/", "/arena", "/train", "/challenges", "/leaderboard", "/vault", "/favicon.svg"];
 
 self.addEventListener("install", (event) => {

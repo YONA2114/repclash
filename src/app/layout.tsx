@@ -63,10 +63,10 @@ export default function RootLayout({
       lang="en"
       className={`${barlow.variable} ${inter.variable} ${jetbrains.variable} dark`}
     >
-      <body className="min-h-[100dvh] flex flex-col bg-[#09090B] text-[#F5F5F7] font-sans antialiased">
+      <body className="min-h-[100dvh] bg-[#09090B] text-[#F5F5F7] font-sans antialiased">
         <PlayerProvider>
           <Navbar />
-          <main className="flex-1 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-12">
+          <main className="w-full min-w-0 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-12">
             {children}
           </main>
           <ToastHost />

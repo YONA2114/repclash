@@ -60,8 +60,8 @@ export function ProfileModal() {
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="animate-slide-up w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#111114] p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm overflow-y-auto">
+      <div className="animate-slide-up w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#111114] p-5 sm:p-6 shadow-2xl max-h-[88dvh] overflow-y-auto overscroll-contain">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             {authUser?.avatarUrl || profile.avatarUrl ? (
