@@ -1,0 +1,195 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { SlidersHorizontal, X } from "lucide-react";
+import { AVATAR_COLORS, getInitials, getRankInfo } from "@/lib/catalog";
+import { usePlayer } from "@/components/PlayerProvider";
+import type { SensitivityLevel } from "@/types/game";
+
+const SENSITIVITIES: { id: SensitivityLevel; label: string; desc: string }[] = [
+  { id: "strict", label: "Strict", desc: "Competition depth (< 88° squat knee, full crunch)" },
+  { id: "standard", label: "Standard", desc: "Balanced tracking for most webcams & rooms" },
+  { id: "accessible", label: "Accessible", desc: "Forgiving range for beginners or tight framing" },
+];
+
+export function ProfileModal() {
+  const {
+    profile,
+    levelInfo,
+    activeTitle,
+    profileModalOpen,
+    setProfileModalOpen,
+    updateProfileBasics,
+  } = usePlayer();
+
+  const [name, setName] = useState(profile.name);
+  const [color, setColor] = useState(profile.avatarColor);
+  const [sensitivity, setSensitivity] = useState<SensitivityLevel>(profile.sensitivity);
+
+  useEffect(() => {
+    if (profileModalOpen) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setName(profile.name);
+      setColor(profile.avatarColor);
+      setSensitivity(profile.sensitivity);
+    }
+  }, [profileModalOpen, profile.name, profile.avatarColor, profile.sensitivity]);
+
+  if (!profileModalOpen) return null;
+  const rank = getRankInfo(profile.elo);
+  const xpPct = Math.min(
+    100,
+    Math.round((levelInfo.currentLevelXp / Math.max(1, levelInfo.nextLevelXp)) * 100)
+  );
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+      <div className="animate-slide-up w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#111114] p-6 shadow-2xl">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div
+              className="flex h-12 w-12 items-center justify-center rounded-2xl text-lg font-display font-extrabold text-[#09090B]"
+              style={{ backgroundColor: color }}
+            >
+              {getInitials(name || profile.name)}
+            </div>
+            <div>
+              <h2 className="font-display text-2xl font-bold uppercase tracking-wide text-white leading-none">
+                Fighter Profile
+              </h2>
+              <p className="text-xs text-zinc-400 mt-1 flex items-center gap-2">
+                <span>{activeTitle.label}</span>
+                <span className="font-mono font-semibold" style={{ color: rank.color }}>
+                  {rank.tier} · {profile.elo}
+                </span>
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => setProfileModalOpen(false)}
+            className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/[0.06] hover:text-white"
+            aria-label="Close profile modal"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* XP progress */}
+        <div className="mt-5 rounded-xl border border-white/[0.06] bg-[#09090B] p-3.5">
+          <div className="flex items-center justify-between text-xs font-mono mb-1.5">
+            <span className="text-[#C8FF00] font-semibold">LEVEL {levelInfo.level}</span>
+            <span className="text-zinc-400">
+              {levelInfo.currentLevelXp} / {levelInfo.nextLevelXp} XP
+            </span>
+          </div>
+          <div className="h-2 rounded-full bg-white/[0.08] overflow-hidden">
+            <div
+              className="h-full rounded-full bg-[#C8FF00] transition-all duration-300"
+              style={{ width: `${xpPct}%` }}
+            />
+          </div>
+          <div className="grid grid-cols-3 gap-2 mt-3 text-center">
+            <div>
+              <div className="font-mono text-sm font-bold text-white tabular-nums">
+                {profile.stats.totalSquats}
+              </div>
+              <div className="text-[10px] uppercase tracking-wider text-zinc-500">Squats</div>
+            </div>
+            <div>
+              <div className="font-mono text-sm font-bold text-white tabular-nums">
+                {profile.stats.totalSitups}
+              </div>
+              <div className="text-[10px] uppercase tracking-wider text-zinc-500">Sit-Ups</div>
+            </div>
+            <div>
+              <div className="font-mono text-sm font-bold text-white tabular-nums">
+                {profile.stats.matchesWon}/{profile.stats.matchesPlayed}
+              </div>
+              <div className="text-[10px] uppercase tracking-wider text-zinc-500">Wins</div>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-5 space-y-4">
+          <div>
+            <label className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+              Athlete Callsign
+            </label>
+            <input
+              type="text"
+              maxLength={22}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Enter handle"
+              className="mt-1.5 w-full rounded-xl border border-white/[0.1] bg-[#09090B] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-600 focus:border-[#C8FF00] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+              Avatar Accent
+            </label>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {AVATAR_COLORS.map((swatch) => (
+                <button
+                  key={swatch}
+                  type="button"
+                  onClick={() => setColor(swatch)}
+                  className={`h-8 w-8 rounded-full transition-transform ${
+                    color === swatch ? "scale-110 ring-2 ring-white ring-offset-2 ring-offset-[#111114]" : "opacity-80 hover:opacity-100"
+                  }`}
+                  style={{ backgroundColor: swatch }}
+                  aria-label={`Select color ${swatch}`}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-medium uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              AI Rep Depth Sensitivity
+            </label>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {SENSITIVITIES.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setSensitivity(s.id)}
+                  className={`rounded-xl border px-2.5 py-2 text-left transition ${
+                    sensitivity === s.id
+                      ? "border-[#C8FF00] bg-[#C8FF00]/10 text-white"
+                      : "border-white/[0.08] bg-[#09090B] text-zinc-400 hover:border-white/20"
+                  }`}
+                >
+                  <div className="text-xs font-semibold">{s.label}</div>
+                </button>
+              ))}
+            </div>
+            <p className="mt-1.5 text-[11px] text-zinc-500">
+              {SENSITIVITIES.find((s) => s.id === sensitivity)?.desc}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-6 flex items-center justify-end gap-2">
+          <button
+            onClick={() => setProfileModalOpen(false)}
+            className="rounded-xl px-4 py-2 text-sm font-medium text-zinc-400 hover:text-white"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={() => {
+              updateProfileBasics({ name, avatarColor: color, sensitivity });
+              setProfileModalOpen(false);
+            }}
+            className="rounded-xl bg-[#C8FF00] px-5 py-2 text-sm font-bold text-[#09090B] hover:bg-[#d6ff3d] transition"
+          >
+            Save Profile
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

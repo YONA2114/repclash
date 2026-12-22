@@ -1,0 +1,150 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  Activity,
+  Award,
+  Coins,
+  Flame,
+  Home,
+  Swords,
+  Target,
+  Trophy,
+  Volume2,
+  VolumeX,
+  Zap,
+} from "lucide-react";
+import { getInitials } from "@/lib/catalog";
+import { usePlayer } from "@/components/PlayerProvider";
+import { ProfileModal } from "@/components/ProfileModal";
+
+const NAV_ITEMS = [
+  { href: "/", label: "Hub", icon: Home },
+  { href: "/arena", label: "Arena", icon: Swords },
+  { href: "/train", label: "Train", icon: Activity },
+  { href: "/challenges", label: "Daily", icon: Target },
+  { href: "/leaderboard", label: "Ranks", icon: Trophy },
+  { href: "/vault", label: "Vault", icon: Award },
+];
+
+export function Navbar() {
+  const pathname = usePathname();
+  const { profile, hydrated, levelInfo, toggleSound, setProfileModalOpen } =
+    usePlayer();
+
+  return (
+    <>
+      <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#09090B]/85 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
+          <Link href="/" className="flex items-center gap-2.5 shrink-0 group">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#C8FF00] text-[#09090B] shadow-[0_0_20px_rgba(200,255,0,0.3)] transition-transform group-hover:scale-105">
+              <Zap className="h-5 w-5 fill-current stroke-[2.2]" />
+            </div>
+            <div className="flex flex-col leading-none">
+              <span className="font-display text-2xl font-extrabold tracking-wide text-white">
+                REP<span className="text-[#C8FF00]">CLASH</span>
+              </span>
+              <span className="text-[10px] font-mono uppercase tracking-[0.18em] text-zinc-400">
+                Motion Arena
+              </span>
+            </div>
+          </Link>
+
+          <nav className="hidden md:flex items-center gap-1 rounded-full border border-white/[0.08] bg-[#111114]/90 p-1">
+            {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+              const active =
+                href === "/"
+                  ? pathname === "/"
+                  : pathname.startsWith(href);
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium transition-all ${
+                    active
+                      ? "bg-[#C8FF00] text-[#09090B] font-semibold shadow-[0_0_16px_rgba(200,255,0,0.25)]"
+                      : "text-zinc-400 hover:text-white hover:bg-white/[0.05]"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {label}
+                </Link>
+              );
+            })}
+          </nav>
+
+          <div className="flex items-center gap-2">
+            <div className="hidden sm:flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#111114] px-3 py-1.5 text-xs font-mono tabular-nums">
+              <Flame className="h-3.5 w-3.5 text-[#FF5A36]" />
+              <span className="text-white font-semibold">
+                {hydrated ? profile.streakDays : 1}d
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#111114] px-3 py-1.5 text-xs font-mono tabular-nums">
+              <Coins className="h-3.5 w-3.5 text-[#FACC15]" />
+              <span className="text-white font-semibold">
+                {hydrated ? profile.coins.toLocaleString() : "150"}
+              </span>
+            </div>
+
+            <button
+              onClick={toggleSound}
+              aria-label="Toggle sound effects"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.08] bg-[#111114] text-zinc-300 hover:border-white/20 hover:text-white transition"
+            >
+              {profile.soundEnabled ? (
+                <Volume2 className="h-4 w-4 text-[#C8FF00]" />
+              ) : (
+                <VolumeX className="h-4 w-4 text-zinc-500" />
+              )}
+            </button>
+
+            <button
+              onClick={() => setProfileModalOpen(true)}
+              className="flex items-center gap-2 rounded-full border border-white/[0.1] bg-[#111114] py-1 pl-1 pr-3 hover:border-[#C8FF00]/50 transition"
+            >
+              <div
+                className="flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold text-[#09090B]"
+                style={{ backgroundColor: hydrated ? profile.avatarColor : "#C8FF00" }}
+              >
+                {hydrated ? getInitials(profile.name) : "AT"}
+              </div>
+              <div className="hidden lg:flex flex-col items-start leading-none">
+                <span className="text-xs font-semibold text-white max-w-[96px] truncate">
+                  {hydrated ? profile.name : "Athlete"}
+                </span>
+                <span className="text-[10px] font-mono text-[#C8FF00]">
+                  LVL {hydrated ? levelInfo.level : 1}
+                </span>
+              </div>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Mobile bottom navigation */}
+      <nav className="fixed bottom-0 inset-x-0 z-40 flex md:hidden items-center justify-around border-t border-white/[0.08] bg-[#09090B]/95 px-2 py-2 backdrop-blur-xl">
+        {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+          const active =
+            href === "/" ? pathname === "/" : pathname.startsWith(href);
+          return (
+            <Link
+              key={href}
+              href={href}
+              className={`flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-[10px] font-medium transition ${
+                active ? "text-[#C8FF00]" : "text-zinc-400"
+              }`}
+            >
+              <Icon className="h-4.5 w-4.5" />
+              {label}
+            </Link>
+          );
+        })}
+      </nav>
+
+      <ProfileModal />
+    </>
+  );
+}
