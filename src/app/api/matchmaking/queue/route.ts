@@ -63,8 +63,9 @@ export async function POST(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   const code = req.nextUrl.searchParams.get("code");
+  const playerId = req.nextUrl.searchParams.get("playerId") ?? undefined;
   if (code) {
-    await cancelQueueRoom(code);
+    await cancelQueueRoom(code, playerId);
   }
   return NextResponse.json({ ok: true });
 }

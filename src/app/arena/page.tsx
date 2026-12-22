@@ -93,6 +93,7 @@ function ArenaContent() {
   const [resultSummary, setResultSummary] = useState<FinalResultState | null>(null);
 
   const roomRef = useRef<MatchRoom | null>(null);
+  const roomEpochRef = useRef<number>(0);
   const matchPlayerIdRef = useRef<string | null>(null);
   const snapRef = useRef<PoseEngineSnapshot | null>(null);
   const sourceRef = useRef<TrackingSource>("camera");
@@ -281,12 +282,14 @@ function ArenaContent() {
           setError(data.error || "Unable to join room.");
           return;
         }
+        roomEpochRef.current += 1;
         matchPlayerIdRef.current = payload.playerId;
         setMatchPlayerId(payload.playerId);
         resetMatchRefs();
         setCategories(data.room.exercisePool?.length ? data.room.exercisePool : [data.room.category]);
         setMode(data.room.mode);
         setMaxPlayers(data.room.maxPlayers || 2);
+        roomRef.current = data.room;
         setRoom(data.room);
         setResultSummary(null);
         setResetSignal((n) => n + 1);
@@ -334,10 +337,12 @@ function ArenaContent() {
         setError(data.error || "Matchmaking failed.");
         return;
       }
+      roomEpochRef.current += 1;
       matchPlayerIdRef.current = payload.playerId;
       setMatchPlayerId(payload.playerId);
       resetMatchRefs();
       if (data.matched) sfx.matchFound(profile.soundEnabled);
+      roomRef.current = data.room;
       setRoom(data.room);
       setResultSummary(null);
       setResetSignal((n) => n + 1);
@@ -369,9 +374,11 @@ function ArenaContent() {
         setError(data.error || "Failed to create room.");
         return;
       }
+      roomEpochRef.current += 1;
       matchPlayerIdRef.current = payload.playerId;
       setMatchPlayerId(payload.playerId);
       resetMatchRefs();
+      roomRef.current = data.room;
       setRoom(data.room);
       setResultSummary(null);
       setResetSignal((n) => n + 1);
@@ -439,17 +446,36 @@ function ArenaContent() {
     }
   };
 
-  const handleCancelQueue = async () => {
-    if (room) {
-      await fetch(`/api/matchmaking/queue?code=${room.code}`, {
-        method: "DELETE",
-      }).catch(() => {});
-    }
+  const handleCancelQueue = () => {
+    const leavingRoom = roomRef.current;
+    const leavingPid = matchPlayerIdRef.current ?? profile.playerId;
+
+    // Immediately invalidate any in-flight polls & return straight to the lobby
+    roomEpochRef.current += 1;
+    roomRef.current = null;
     matchPlayerIdRef.current = null;
     setMatchPlayerId(null);
     setRoom(null);
     setResultSummary(null);
     setWaitSeconds(0);
+    setBusy(false);
+    setError("");
+    resetMatchRefs();
+
+    // Clear ?room=... query param so browser/WebView refreshes don't auto-rejoin
+    if (typeof window !== "undefined" && window.location.search.includes("room=")) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("room");
+      window.history.replaceState({}, "", url.pathname + url.search);
+    }
+
+    // Notify server in background to dequeue / remove leaving player
+    if (leavingRoom) {
+      void fetch(
+        `/api/matchmaking/queue?code=${encodeURIComponent(leavingRoom.code)}&playerId=${encodeURIComponent(leavingPid)}`,
+        { method: "DELETE" }
+      ).catch(() => {});
+    }
   };
 
   const handleForfeit = () => {
@@ -641,6 +667,7 @@ function ArenaContent() {
     if (!roomCode || roomStatus === "finished") return;
 
     let cancelled = false;
+    const epoch = roomEpochRef.current;
     const intervalMs = roomStatus === "active" ? 550 : 900;
 
     const timer = setInterval(async () => {
@@ -675,7 +702,12 @@ function ArenaContent() {
           });
           if (!res.ok) return;
           const data = (await res.json()) as { room?: MatchRoom };
-          if (!cancelled && data.room) {
+          if (
+            !cancelled &&
+            epoch === roomEpochRef.current &&
+            roomRef.current?.code === current.code &&
+            data.room
+          ) {
             setRoom(data.room);
             if (data.room.status === "finished") {
               finalizeMatch(data.room);
@@ -685,7 +717,12 @@ function ArenaContent() {
           const res = await fetch(`/api/matchmaking/room?code=${current.code}`);
           if (!res.ok) return;
           const data = (await res.json()) as { room?: MatchRoom };
-          if (!cancelled && data.room) {
+          if (
+            !cancelled &&
+            epoch === roomEpochRef.current &&
+            roomRef.current?.code === current.code &&
+            data.room
+          ) {
             if (
               current.status === "waiting" &&
               data.room.status !== "waiting"
@@ -758,6 +795,8 @@ function ArenaContent() {
   }, [room, clockNow, enduranceLastRepAt]);
 
   const returnToLobby = () => {
+    roomEpochRef.current += 1;
+    roomRef.current = null;
     matchPlayerIdRef.current = null;
     setMatchPlayerId(null);
     setRoom(null);
@@ -804,7 +843,7 @@ function ArenaContent() {
           error={error}
           isSignedIn={Boolean(authUser)}
           onFindMatch={() => void handleFindMatch()}
-          onCancelQueue={() => void handleCancelQueue()}
+          onCancelQueue={handleCancelQueue}
           onCreatePrivate={() => void handleCreatePrivate()}
           onJoinPrivate={(code) => void joinRoomByCode(code)}
           onStartNow={() => void handleStartNow()}

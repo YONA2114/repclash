@@ -517,8 +517,19 @@ export async function attachBotOpponent(
   return room;
 }
 
-export async function cancelQueueRoom(code: string): Promise<void> {
+export async function cancelQueueRoom(code: string, playerId?: string): Promise<void> {
   const room = await getRoom(code);
   if (!room) return;
-  await removeQueueCode(queueBucketKey(room.mode, room.maxPlayers || 2), room.code);
+  if (room.status !== "waiting") return;
+  if (playerId) {
+    room.players = room.players.filter((p) => p.playerId !== playerId);
+  }
+  if (!playerId || room.players.length === 0) {
+    await removeQueueCode(queueBucketKey(room.mode, room.maxPlayers || 2), room.code);
+    return;
+  }
+  if (room.players.length < 2) {
+    room.autoStartAt = null;
+  }
+  await saveRoom(room);
 }

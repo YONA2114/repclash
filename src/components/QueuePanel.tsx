@@ -383,9 +383,9 @@ export function QueuePanel({
         <button
           type="button"
           onClick={onCancelQueue}
-          className="text-xs font-medium text-zinc-400 hover:text-white underline underline-offset-4"
+          className="w-full sm:w-auto rounded-2xl border border-white/15 bg-white/[0.04] px-6 py-3 text-xs font-bold uppercase tracking-wider text-zinc-200 hover:border-white/30 hover:bg-white/[0.08] hover:text-white active:scale-[0.98] transition"
         >
-          Cancel & return to lobby
+          Cancel & Return To Lobby
         </button>
       </div>
     );
