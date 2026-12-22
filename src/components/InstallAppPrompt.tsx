@@ -3,6 +3,9 @@
 import { useEffect, useState } from "react";
 import { Download, Smartphone, X } from "lucide-react";
 
+const DIRECT_APK_URL =
+  "https://github.com/YONA2114/repclash-android/releases/latest/download/REPCLASH.apk";
+
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
@@ -34,12 +37,20 @@ export function InstallAppPrompt() {
             Get REPCLASH on Android
           </div>
           <p className="text-xs text-zinc-400">
-            Install as a full-screen mobile app or grab the Capacitor Android build.
+            Download the APK directly or install straight from your browser.
           </p>
         </div>
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
+        <a
+          href={DIRECT_APK_URL}
+          download="REPCLASH.apk"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider text-[#09090B] hover:bg-[#d7ff42] transition"
+        >
+          <Download className="h-3.5 w-3.5" />
+          Download APK
+        </a>
         {deferred && (
           <button
             type="button"
@@ -48,20 +59,11 @@ export function InstallAppPrompt() {
               await deferred.userChoice;
               setDeferred(null);
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider text-[#09090B] hover:bg-[#d7ff42] transition"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#09090B] px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:border-[#00D8FF]/50 hover:text-white transition"
           >
-            <Download className="h-3.5 w-3.5" />
-            Install App
+            Install PWA
           </button>
         )}
-        <a
-          href="https://github.com/YONA2114/repclash-android"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#09090B] px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:border-[#00D8FF]/50 hover:text-white transition"
-        >
-          Android Repo
-        </a>
         <button
           type="button"
           onClick={() => setDismissed(true)}
