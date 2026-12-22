@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { SlidersHorizontal, X } from "lucide-react";
+import Link from "next/link";
+import { Cloud, LogIn, LogOut, SlidersHorizontal, X } from "lucide-react";
 import { AVATAR_COLORS, getInitials, getRankInfo } from "@/lib/catalog";
 import { usePlayer } from "@/components/PlayerProvider";
 import type { SensitivityLevel } from "@/types/game";
@@ -15,11 +16,13 @@ const SENSITIVITIES: { id: SensitivityLevel; label: string; desc: string }[] = [
 export function ProfileModal() {
   const {
     profile,
+    authUser,
     levelInfo,
     activeTitle,
     profileModalOpen,
     setProfileModalOpen,
     updateProfileBasics,
+    signOut,
   } = usePlayer();
 
   const [name, setName] = useState(profile.name);
@@ -44,15 +47,24 @@ export function ProfileModal() {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="animate-slide-up w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#111114] p-6 shadow-2xl">
+      <div className="animate-slide-up w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#111114] p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div
-              className="flex h-12 w-12 items-center justify-center rounded-2xl text-lg font-display font-extrabold text-[#09090B]"
-              style={{ backgroundColor: color }}
-            >
-              {getInitials(name || profile.name)}
-            </div>
+            {authUser?.avatarUrl || profile.avatarUrl ? (
+              <img
+                src={authUser?.avatarUrl ?? profile.avatarUrl ?? ""}
+                alt={profile.name}
+                className="h-12 w-12 rounded-2xl object-cover"
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <div
+                className="flex h-12 w-12 items-center justify-center rounded-2xl text-lg font-display font-extrabold text-[#09090B]"
+                style={{ backgroundColor: color }}
+              >
+                {getInitials(name || profile.name)}
+              </div>
+            )}
             <div>
               <h2 className="font-display text-2xl font-bold uppercase tracking-wide text-white leading-none">
                 Fighter Profile
@@ -74,8 +86,50 @@ export function ProfileModal() {
           </button>
         </div>
 
+        {/* Account Sync Banner */}
+        {authUser ? (
+          <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-[#C8FF00]/30 bg-[#C8FF00]/[0.07] px-3.5 py-2.5">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#C8FF00]">
+                <Cloud className="h-3.5 w-3.5 shrink-0" />
+                Cloud Synced (Google)
+              </div>
+              {authUser.email && (
+                <div className="truncate font-mono text-[10px] text-zinc-400">
+                  {authUser.email}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                void signOut();
+                setProfileModalOpen(false);
+              }}
+              className="flex items-center gap-1 rounded-lg border border-white/15 bg-black/30 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-200 hover:text-[#FF5A36] transition shrink-0"
+            >
+              <LogOut className="h-3 w-3" />
+              Sign Out
+            </button>
+          </div>
+        ) : (
+          <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-white/[0.1] bg-[#09090B] px-3.5 py-2.5">
+            <div className="text-xs text-zinc-400">
+              Playing as <strong className="text-white">Guest</strong> — progress stays in this browser.
+            </div>
+            <Link
+              href="/login"
+              onClick={() => setProfileModalOpen(false)}
+              className="flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[11px] font-bold text-[#09090B] hover:bg-zinc-200 transition shrink-0"
+            >
+              <LogIn className="h-3 w-3" />
+              Google
+            </Link>
+          </div>
+        )}
+
         {/* XP progress */}
-        <div className="mt-5 rounded-xl border border-white/[0.06] bg-[#09090B] p-3.5">
+        <div className="mt-4 rounded-xl border border-white/[0.06] bg-[#09090B] p-3.5">
           <div className="flex items-center justify-between text-xs font-mono mb-1.5">
             <span className="text-[#C8FF00] font-semibold">LEVEL {levelInfo.level}</span>
             <span className="text-zinc-400">

@@ -6,6 +6,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import confetti from "canvas-confetti";
@@ -29,8 +30,10 @@ import {
   createDefaultProfile,
   incrementChallengeMetric,
   loadProfile,
+  refreshTemporalFields,
   saveProfile,
 } from "@/lib/storage";
+import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import type {
   ArenaTitle,
   BattleModeId,
@@ -42,6 +45,13 @@ import type {
   ToastItem,
   TrackingSource,
 } from "@/types/game";
+
+interface AuthUser {
+  id: string;
+  email: string | null;
+  name: string;
+  avatarUrl: string | null;
+}
 
 interface RecordTrainingPayload {
   squats: number;
@@ -81,6 +91,9 @@ interface MatchRewardSummary {
 interface PlayerContextValue {
   profile: PlayerProfile;
   hydrated: boolean;
+  authUser: AuthUser | null;
+  authLoading: boolean;
+  cloudSyncing: boolean;
   levelInfo: { level: number; currentLevelXp: number; nextLevelXp: number };
   activeTheme: SkeletonTheme;
   activeTitle: ArenaTitle;
@@ -89,6 +102,8 @@ interface PlayerContextValue {
   setProfileModalOpen: (open: boolean) => void;
   pushToast: (toast: Omit<ToastItem, "id">) => void;
   dismissToast: (id: string) => void;
+  signInWithGoogle: (nextPath?: string) => Promise<void>;
+  signOut: () => Promise<void>;
   updateProfileBasics: (patch: {
     name?: string;
     avatarColor?: string;
@@ -156,15 +171,16 @@ function fireCelebration() {
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<PlayerProfile>(() => createDefaultProfile());
   const [hydrated, setHydrated] = useState(false);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
 
+  const authUserRef = useRef<AuthUser | null>(null);
   useEffect(() => {
-    const loaded = loadProfile();
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setProfile(loaded);
-    setHydrated(true);
-  }, []);
+    authUserRef.current = authUser;
+  }, [authUser]);
 
   const pushToast = useCallback((toast: Omit<ToastItem, "id">) => {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -178,15 +194,27 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const commit = useCallback((updater: (prev: PlayerProfile) => PlayerProfile) => {
-    setProfile((prev) => {
-      const next = updater(prev);
-      saveProfile(next);
-      return next;
-    });
-  }, []);
+  const persistToCloud = useCallback(
+    async (next: PlayerProfile, newMatch?: MatchHistoryEntry) => {
+      if (!authUserRef.current) return;
+      setCloudSyncing(true);
+      try {
+        await fetch("/api/profile", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ profile: next, newMatch }),
+        });
+      } catch {
+        // local state stays intact; retried on next update
+      } finally {
+        setCloudSyncing(false);
+      }
+    },
+    []
+  );
 
   const syncLeaderboard = useCallback(async (p: PlayerProfile) => {
+    if (authUserRef.current) return; // authenticated users sync via /api/profile
     try {
       const titleObj = ARENA_TITLES.find((t) => t.id === p.selectedTitleId);
       await fetch("/api/leaderboard", {
@@ -196,6 +224,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           playerId: p.playerId,
           name: p.name,
           avatarColor: p.avatarColor,
+          avatarUrl: p.avatarUrl ?? null,
           title: titleObj?.label ?? "Arena Challenger",
           elo: p.elo,
           wins: p.stats.matchesWon,
@@ -210,6 +239,135 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       // non-fatal
     }
   }, []);
+
+  const commit = useCallback(
+    (updater: (prev: PlayerProfile) => PlayerProfile, newMatch?: MatchHistoryEntry) => {
+      setProfile((prev) => {
+        const next = updater(prev);
+        if (!authUserRef.current) {
+          saveProfile(next);
+        } else {
+          void persistToCloud(next, newMatch);
+        }
+        return next;
+      });
+    },
+    [persistToCloud]
+  );
+
+  // Hydrate guest profile and load Supabase authenticated session + cloud profile
+  useEffect(() => {
+    let active = true;
+    const guest = loadProfile();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setProfile(guest);
+    setHydrated(true);
+
+    async function hydrateAuth() {
+      try {
+        const res = await fetch("/api/profile", { cache: "no-store" });
+        const data = (await res.json()) as {
+          authenticated?: boolean;
+          user?: AuthUser;
+          profile?: PlayerProfile | null;
+        };
+        if (!active) return;
+
+        if (data.authenticated && data.user) {
+          setAuthUser(data.user);
+          authUserRef.current = data.user;
+
+          if (data.profile) {
+            const refreshed = refreshTemporalFields({
+              ...data.profile,
+              avatarUrl: data.user.avatarUrl ?? data.profile.avatarUrl,
+            });
+            setProfile(refreshed);
+            // If streak/day rolled over on sign-in, persist updated temporal state
+            if (
+              refreshed.dailyDate !== data.profile.dailyDate ||
+              refreshed.lastActiveDate !== data.profile.lastActiveDate ||
+              refreshed.weeklyKey !== data.profile.weeklyKey
+            ) {
+              void fetch("/api/profile", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ profile: refreshed }),
+              });
+            }
+          } else {
+            // First Google sign-in: migrate guest progress into cloud profile
+            const migrated: PlayerProfile = refreshTemporalFields({
+              ...guest,
+              playerId: data.user.id,
+              name:
+                guest.name && guest.name !== "Athlete"
+                  ? guest.name
+                  : data.user.name.slice(0, 22),
+              avatarUrl: data.user.avatarUrl,
+            });
+            setProfile(migrated);
+            await fetch("/api/profile", {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ profile: migrated }),
+            });
+            pushToast({
+              title: "Google Account Connected",
+              subtitle: "Your coins, streak & progress are now cloud-synced",
+              tone: "volt",
+            });
+          }
+        }
+      } catch {
+        // remain in guest mode gracefully
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    }
+
+    void hydrateAuth();
+    return () => {
+      active = false;
+    };
+  }, [pushToast]);
+
+  const signInWithGoogle = useCallback(async (nextPath = "/") => {
+    if (!isSupabaseConfigured()) {
+      throw new Error("Supabase environment variables are not configured.");
+    }
+    const supabase = createClient();
+    const safeNext = nextPath.startsWith("/") ? nextPath : "/";
+    const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`;
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo,
+        queryParams: {
+          access_type: "offline",
+          prompt: "select_account",
+        },
+      },
+    });
+    if (error) throw error;
+  }, []);
+
+  const signOut = useCallback(async () => {
+    try {
+      await fetch("/api/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profile }),
+      }).catch(() => {});
+      await fetch("/auth/signout", { method: "POST" });
+    } finally {
+      setAuthUser(null);
+      authUserRef.current = null;
+      const freshGuest = loadProfile();
+      setProfile(freshGuest);
+      pushToast({ title: "Signed out", subtitle: "Switched to local guest mode", tone: "cyan" });
+    }
+  }, [profile, pushToast]);
 
   const updateProfileBasics = useCallback(
     (patch: { name?: string; avatarColor?: string; sensitivity?: SensitivityLevel }) => {
@@ -344,7 +502,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           sourceMult
       );
 
-      // Standard Elo adjustment (ranked has K=32, casual has lighter K=12)
       const k = payload.mode === "ranked" ? 32 : 12;
       const expected =
         1 / (1 + Math.pow(10, (payload.opponentElo - profile.elo) / 400));
@@ -356,6 +513,25 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       let newLevel = profile.level;
       let unlockedBadges: string[] = [];
       let updatedForSync: PlayerProfile | null = null;
+
+      const historyEntry: MatchHistoryEntry = {
+        id: `m_${Date.now()}`,
+        timestamp: Date.now(),
+        category: payload.category,
+        mode: payload.mode,
+        opponentName: payload.opponentName,
+        opponentIsBot: payload.opponentIsBot,
+        myScore: payload.myScore,
+        opponentScore: payload.opponentScore,
+        squats: payload.squats,
+        situps: payload.situps,
+        avgFormPct: payload.avgFormPct,
+        result: payload.result,
+        eloDelta,
+        coinsEarned,
+        xpEarned,
+        source: payload.source,
+      };
 
       commit((prev) => {
         const today = getTodayKey();
@@ -385,25 +561,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           bestCombo: Math.max(prev.stats.bestCombo, payload.bestCombo),
           hybridMatches:
             prev.stats.hybridMatches + (payload.category === "hybrid" ? 1 : 0),
-        };
-
-        const historyEntry: MatchHistoryEntry = {
-          id: `m_${Date.now()}`,
-          timestamp: Date.now(),
-          category: payload.category,
-          mode: payload.mode,
-          opponentName: payload.opponentName,
-          opponentIsBot: payload.opponentIsBot,
-          myScore: payload.myScore,
-          opponentScore: payload.opponentScore,
-          squats: payload.squats,
-          situps: payload.situps,
-          avgFormPct: payload.avgFormPct,
-          result: payload.result,
-          eloDelta,
-          coinsEarned,
-          xpEarned,
-          source: payload.source,
         };
 
         const draft: PlayerProfile = {
@@ -456,7 +613,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         }
         updatedForSync = draft;
         return draft;
-      });
+      }, historyEntry);
 
       if (payload.result === "WIN" || leveledUp) {
         fireCelebration();
@@ -614,6 +771,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     () => ({
       profile,
       hydrated,
+      authUser,
+      authLoading,
+      cloudSyncing,
       levelInfo,
       activeTheme,
       activeTitle,
@@ -622,6 +782,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       setProfileModalOpen,
       pushToast,
       dismissToast,
+      signInWithGoogle,
+      signOut,
       updateProfileBasics,
       toggleSound,
       recordTrainingSession,
@@ -634,6 +796,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [
       profile,
       hydrated,
+      authUser,
+      authLoading,
+      cloudSyncing,
       levelInfo,
       activeTheme,
       activeTitle,
@@ -641,6 +806,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       profileModalOpen,
       pushToast,
       dismissToast,
+      signInWithGoogle,
+      signOut,
       updateProfileBasics,
       toggleSound,
       recordTrainingSession,

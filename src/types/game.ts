@@ -252,6 +252,7 @@ export interface PlayerProfile {
   playerId: string;
   name: string;
   avatarColor: string;
+  avatarUrl?: string | null;
   elo: number;
   xp: number;
   level: number;
@@ -279,6 +280,7 @@ export interface LeaderboardEntry {
   playerId: string;
   name: string;
   avatarColor: string;
+  avatarUrl?: string | null;
   title: string;
   tier: RankTier;
   elo: number;

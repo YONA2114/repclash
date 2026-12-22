@@ -8,6 +8,7 @@ import {
   Coins,
   Flame,
   Home,
+  LogIn,
   Swords,
   Target,
   Trophy,
@@ -30,13 +31,21 @@ const NAV_ITEMS = [
 
 export function Navbar() {
   const pathname = usePathname();
-  const { profile, hydrated, levelInfo, toggleSound, setProfileModalOpen } =
-    usePlayer();
+  const {
+    profile,
+    hydrated,
+    authUser,
+    authLoading,
+    cloudSyncing,
+    levelInfo,
+    toggleSound,
+    setProfileModalOpen,
+  } = usePlayer();
 
   return (
     <>
       <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#09090B]/85 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-2.5 shrink-0 group">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#C8FF00] text-[#09090B] shadow-[0_0_20px_rgba(200,255,0,0.3)] transition-transform group-hover:scale-105">
               <Zap className="h-5 w-5 fill-current stroke-[2.2]" />
@@ -101,18 +110,45 @@ export function Navbar() {
               )}
             </button>
 
+            {!authLoading && !authUser && (
+              <Link
+                href="/login"
+                className="flex items-center gap-1.5 rounded-full border border-white/20 bg-white px-3.5 py-1.5 text-xs font-bold text-[#09090B] hover:bg-zinc-100 transition"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Sign In</span>
+              </Link>
+            )}
+
             <button
               onClick={() => setProfileModalOpen(true)}
-              className="flex items-center gap-2 rounded-full border border-white/[0.1] bg-[#111114] py-1 pl-1 pr-3 hover:border-[#C8FF00]/50 transition"
+              className="relative flex items-center gap-2 rounded-full border border-white/[0.1] bg-[#111114] py-1 pl-1 pr-2.5 hover:border-[#C8FF00]/50 transition"
             >
-              <div
-                className="flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold text-[#09090B]"
-                style={{ backgroundColor: hydrated ? profile.avatarColor : "#C8FF00" }}
-              >
-                {hydrated ? getInitials(profile.name) : "AT"}
-              </div>
+              {authUser?.avatarUrl || profile.avatarUrl ? (
+                <img
+                  src={authUser?.avatarUrl ?? profile.avatarUrl ?? ""}
+                  alt={profile.name}
+                  className="h-7 w-7 rounded-full object-cover"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div
+                  className="flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold text-[#09090B]"
+                  style={{ backgroundColor: hydrated ? profile.avatarColor : "#C8FF00" }}
+                >
+                  {hydrated ? getInitials(profile.name) : "AT"}
+                </div>
+              )}
+              {authUser && (
+                <span
+                  title={cloudSyncing ? "Syncing..." : "Cloud synced"}
+                  className={`absolute left-6 top-6 h-2.5 w-2.5 rounded-full border border-[#09090B] ${
+                    cloudSyncing ? "bg-[#FACC15] animate-pulse" : "bg-[#C8FF00]"
+                  }`}
+                />
+              )}
               <div className="hidden lg:flex flex-col items-start leading-none">
-                <span className="text-xs font-semibold text-white max-w-[96px] truncate">
+                <span className="text-xs font-semibold text-white max-w-[92px] truncate">
                   {hydrated ? profile.name : "Athlete"}
                 </span>
                 <span className="text-[10px] font-mono text-[#C8FF00]">

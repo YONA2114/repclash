@@ -32,6 +32,7 @@ export default function LeaderboardPage() {
         playerId: profile.playerId,
         name: profile.name,
         avatarColor: profile.avatarColor,
+        avatarUrl: profile.avatarUrl ?? null,
         title: activeTitle.label,
         tier: getRankInfo(profile.elo).tier,
         elo: profile.elo,
@@ -134,12 +135,21 @@ export default function LeaderboardPage() {
                     </td>
                     <td className="py-3.5 px-3">
                       <div className="flex items-center gap-3">
-                        <div
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-display font-extrabold text-[#09090B]"
-                          style={{ backgroundColor: entry.avatarColor }}
-                        >
-                          {getInitials(entry.name)}
-                        </div>
+                        {entry.avatarUrl ? (
+                          <img
+                            src={entry.avatarUrl}
+                            alt={entry.name}
+                            className="h-9 w-9 shrink-0 rounded-xl object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <div
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-display font-extrabold text-[#09090B]"
+                            style={{ backgroundColor: entry.avatarColor }}
+                          >
+                            {getInitials(entry.name)}
+                          </div>
+                        )}
                         <div>
                           <div className="flex items-center gap-2">
                             <span className="font-semibold text-sm text-white">

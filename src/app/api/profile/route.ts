@@ -1,0 +1,307 @@
+import { NextRequest, NextResponse } from "next/server";
+import { ARENA_TITLES, computeLevelFromXp } from "@/lib/catalog";
+import { getTodayKey, getWeekKey } from "@/lib/challenges";
+import { createClient, isServerSupabaseConfigured } from "@/lib/supabase/server";
+import type { MatchHistoryEntry, PlayerProfile } from "@/types/game";
+
+interface ProfileRow {
+  user_id: string;
+  display_name: string;
+  avatar_url: string | null;
+  avatar_color: string;
+  elo: number;
+  xp: number;
+  level: number;
+  coins: number;
+  streak_days: number;
+  last_active_date: string;
+  streak_claims: string[];
+  streak_cycle_day: number;
+  selected_theme_id: string;
+  unlocked_theme_ids: string[];
+  selected_title_id: string;
+  unlocked_title_ids: string[];
+  unlocked_badge_ids: string[];
+  sensitivity: "strict" | "standard" | "accessible";
+  sound_enabled: boolean;
+  stats: PlayerProfile["stats"];
+  daily_date: string;
+  daily_progress: PlayerProfile["dailyProgress"];
+  weekly_key: string;
+  weekly_progress: PlayerProfile["weeklyProgress"];
+}
+
+interface MatchRow {
+  id: string;
+  played_at: number;
+  category: MatchHistoryEntry["category"];
+  mode: MatchHistoryEntry["mode"];
+  opponent_name: string;
+  opponent_is_bot: boolean;
+  my_score: number;
+  opponent_score: number;
+  squats: number;
+  situps: number;
+  avg_form_pct: number;
+  result: MatchHistoryEntry["result"];
+  elo_delta: number;
+  coins_earned: number;
+  xp_earned: number;
+  source: MatchHistoryEntry["source"];
+}
+
+function mapRowToProfile(row: ProfileRow, history: MatchRow[]): PlayerProfile {
+  const defaultStats: PlayerProfile["stats"] = {
+    totalSquats: 0,
+    totalSitups: 0,
+    totalReps: 0,
+    totalPerfectReps: 0,
+    cameraVerifiedReps: 0,
+    matchesPlayed: 0,
+    matchesWon: 0,
+    winStreak: 0,
+    bestWinStreak: 0,
+    bestCombo: 0,
+    hybridMatches: 0,
+    trainingMinutes: 0,
+  };
+  return {
+    playerId: row.user_id,
+    name: row.display_name,
+    avatarUrl: row.avatar_url,
+    avatarColor: row.avatar_color,
+    elo: row.elo,
+    xp: row.xp,
+    level: computeLevelFromXp(row.xp).level,
+    coins: row.coins,
+    streakDays: row.streak_days,
+    lastActiveDate: row.last_active_date,
+    streakClaims: Array.isArray(row.streak_claims) ? row.streak_claims : [],
+    streakCycleDay: row.streak_cycle_day,
+    selectedThemeId: row.selected_theme_id,
+    unlockedThemeIds:
+      Array.isArray(row.unlocked_theme_ids) && row.unlocked_theme_ids.length
+        ? row.unlocked_theme_ids
+        : ["volt"],
+    selectedTitleId: row.selected_title_id,
+    unlockedTitleIds:
+      Array.isArray(row.unlocked_title_ids) && row.unlocked_title_ids.length
+        ? row.unlocked_title_ids
+        : ["challenger"],
+    unlockedBadgeIds: Array.isArray(row.unlocked_badge_ids)
+      ? row.unlocked_badge_ids
+      : [],
+    sensitivity: row.sensitivity,
+    soundEnabled: row.sound_enabled,
+    stats: { ...defaultStats, ...(row.stats ?? {}) },
+    dailyDate: row.daily_date,
+    dailyProgress: row.daily_progress ?? {},
+    weeklyKey: row.weekly_key,
+    weeklyProgress: row.weekly_progress ?? {},
+    matchHistory: history.map((m) => ({
+      id: m.id,
+      timestamp: Number(m.played_at),
+      category: m.category,
+      mode: m.mode,
+      opponentName: m.opponent_name,
+      opponentIsBot: m.opponent_is_bot,
+      myScore: m.my_score,
+      opponentScore: m.opponent_score,
+      squats: m.squats,
+      situps: m.situps,
+      avgFormPct: m.avg_form_pct,
+      result: m.result,
+      eloDelta: m.elo_delta,
+      coinsEarned: m.coins_earned,
+      xpEarned: m.xp_earned,
+      source: m.source,
+    })),
+  };
+}
+
+export async function GET() {
+  if (!isServerSupabaseConfigured()) {
+    return NextResponse.json({ authenticated: false, profile: null });
+  }
+
+  const supabase = await createClient();
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const userId = claimsData?.claims?.sub;
+  if (!userId) {
+    return NextResponse.json({ authenticated: false, profile: null });
+  }
+
+  const { data: userData } = await supabase.auth.getUser();
+  const user = userData.user;
+
+  const [{ data: profileRow }, { data: historyRows }] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("*")
+      .eq("user_id", userId)
+      .maybeSingle(),
+    supabase
+      .from("match_history")
+      .select("*")
+      .eq("user_id", userId)
+      .order("played_at", { ascending: false })
+      .limit(40),
+  ]);
+
+  const authUser = {
+    id: userId,
+    email: user?.email ?? null,
+    name:
+      (user?.user_metadata?.full_name as string | undefined) ||
+      (user?.user_metadata?.name as string | undefined) ||
+      user?.email?.split("@")[0] ||
+      "Athlete",
+    avatarUrl:
+      (user?.user_metadata?.avatar_url as string | undefined) ||
+      (user?.user_metadata?.picture as string | undefined) ||
+      null,
+  };
+
+  return NextResponse.json({
+    authenticated: true,
+    user: authUser,
+    profile: profileRow
+      ? mapRowToProfile(profileRow as ProfileRow, (historyRows as MatchRow[]) ?? [])
+      : null,
+  });
+}
+
+export async function PUT(req: NextRequest) {
+  if (!isServerSupabaseConfigured()) {
+    return NextResponse.json({ error: "Auth not configured" }, { status: 503 });
+  }
+
+  const supabase = await createClient();
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const userId = claimsData?.claims?.sub;
+  if (!userId) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const body = (await req.json()) as {
+      profile?: PlayerProfile;
+      newMatch?: MatchHistoryEntry;
+    };
+    const p = body.profile;
+    if (!p) {
+      return NextResponse.json({ error: "Missing profile payload" }, { status: 400 });
+    }
+
+    const safeName = (p.name || "Athlete").trim().slice(0, 22) || "Athlete";
+    const safeElo = Math.max(400, Math.min(4000, Math.round(p.elo || 1120)));
+    const safeXp = Math.max(0, Math.round(p.xp || 0));
+    const safeCoins = Math.max(0, Math.round(p.coins || 0));
+    const safeLevel = computeLevelFromXp(safeXp).level;
+    const safeSensitivity =
+      p.sensitivity === "strict" || p.sensitivity === "accessible"
+        ? p.sensitivity
+        : "standard";
+    const safeAvatarUrl =
+      p.avatarUrl && p.avatarUrl.startsWith("https://")
+        ? p.avatarUrl.slice(0, 500)
+        : null;
+
+    const { error: profileError } = await supabase.from("profiles").upsert(
+      {
+        user_id: userId,
+        display_name: safeName,
+        avatar_url: safeAvatarUrl,
+        avatar_color: p.avatarColor || "#C8FF00",
+        elo: safeElo,
+        xp: safeXp,
+        level: safeLevel,
+        coins: safeCoins,
+        streak_days: Math.max(0, Math.round(p.streakDays || 1)),
+        last_active_date: p.lastActiveDate || getTodayKey(),
+        streak_claims: Array.isArray(p.streakClaims) ? p.streakClaims.slice(-30) : [],
+        streak_cycle_day: Math.max(1, Math.min(7, Math.round(p.streakCycleDay || 1))),
+        selected_theme_id: p.selectedThemeId || "volt",
+        unlocked_theme_ids: Array.isArray(p.unlockedThemeIds)
+          ? p.unlockedThemeIds
+          : ["volt"],
+        selected_title_id: p.selectedTitleId || "challenger",
+        unlocked_title_ids: Array.isArray(p.unlockedTitleIds)
+          ? p.unlockedTitleIds
+          : ["challenger"],
+        unlocked_badge_ids: Array.isArray(p.unlockedBadgeIds)
+          ? p.unlockedBadgeIds
+          : [],
+        sensitivity: safeSensitivity,
+        sound_enabled: p.soundEnabled !== false,
+        stats: p.stats ?? {},
+        daily_date: p.dailyDate || getTodayKey(),
+        daily_progress: p.dailyProgress ?? {},
+        weekly_key: p.weeklyKey || getWeekKey(),
+        weekly_progress: p.weeklyProgress ?? {},
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id" }
+    );
+
+    if (profileError) {
+      return NextResponse.json({ error: profileError.message }, { status: 500 });
+    }
+
+    // Sync match history entries (either single new match or initial guest migration batch)
+    const matchesToInsert = body.newMatch
+      ? [body.newMatch]
+      : (p.matchHistory ?? []).slice(0, 20);
+
+    if (matchesToInsert.length > 0) {
+      await supabase.from("match_history").upsert(
+        matchesToInsert.map((m) => ({
+          id: m.id.slice(0, 64),
+          user_id: userId,
+          played_at: Math.round(m.timestamp),
+          category: m.category,
+          mode: m.mode,
+          opponent_name: (m.opponentName || "Opponent").slice(0, 30),
+          opponent_is_bot: Boolean(m.opponentIsBot),
+          my_score: Math.max(0, Math.round(m.myScore || 0)),
+          opponent_score: Math.max(0, Math.round(m.opponentScore || 0)),
+          squats: Math.max(0, Math.round(m.squats || 0)),
+          situps: Math.max(0, Math.round(m.situps || 0)),
+          avg_form_pct: Math.max(0, Math.min(100, Math.round(m.avgFormPct || 0))),
+          result:
+            m.result === "WIN" || m.result === "DRAW" ? m.result : "LOSS",
+          elo_delta: Math.round(m.eloDelta || 0),
+          coins_earned: Math.max(0, Math.round(m.coinsEarned || 0)),
+          xp_earned: Math.max(0, Math.round(m.xpEarned || 0)),
+          source: m.source === "camera" ? "camera" : "demo",
+        })),
+        { onConflict: "user_id,id" }
+      );
+    }
+
+    // Sync public non-PII leaderboard row
+    const titleObj = ARENA_TITLES.find((t) => t.id === p.selectedTitleId);
+    await supabase.from("leaderboard_entries").upsert(
+      {
+        user_id: userId,
+        name: safeName,
+        avatar_color: p.avatarColor || "#C8FF00",
+        avatar_url: safeAvatarUrl,
+        title: titleObj?.label ?? "Arena Challenger",
+        elo: safeElo,
+        wins: Math.max(0, Math.round(p.stats?.matchesWon || 0)),
+        matches: Math.max(0, Math.round(p.stats?.matchesPlayed || 0)),
+        total_squats: Math.max(0, Math.round(p.stats?.totalSquats || 0)),
+        total_situps: Math.max(0, Math.round(p.stats?.totalSitups || 0)),
+        total_reps: Math.max(0, Math.round(p.stats?.totalReps || 0)),
+        verified_camera: (p.stats?.cameraVerifiedReps ?? 0) > 0,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id" }
+    );
+
+    return NextResponse.json({ ok: true });
+  } catch {
+    return NextResponse.json({ error: "Failed to save profile" }, { status: 500 });
+  }
+}
