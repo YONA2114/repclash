@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
       body.mode && MODES[body.mode] && body.mode !== "private"
         ? body.mode
         : "blitz";
-    const maxPlayers = body.maxPlayers && body.maxPlayers >= 3 ? 4 : 2;
+    const maxPlayers = Math.max(2, Math.min(4, Math.round(body.maxPlayers ?? 2)));
     if (!body.player?.playerId) {
       return NextResponse.json({ error: "Missing player identity" }, { status: 400 });
     }

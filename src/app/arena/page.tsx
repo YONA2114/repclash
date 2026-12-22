@@ -7,6 +7,7 @@ import {
   Flag,
   Flame,
   Loader2,
+  LogOut,
   Shield,
   Swords,
   Zap,
@@ -324,7 +325,7 @@ function ArenaContent() {
           action: "queue",
           categories,
           mode,
-          maxPlayers: maxPlayers >= 3 ? 4 : 2,
+          maxPlayers,
           player: payload,
         }),
       });
@@ -475,6 +476,49 @@ function ArenaContent() {
         `/api/matchmaking/queue?code=${encodeURIComponent(leavingRoom.code)}&playerId=${encodeURIComponent(leavingPid)}`,
         { method: "DELETE" }
       ).catch(() => {});
+    }
+  };
+
+  const handleExitMatch = () => {
+    const leavingRoom = roomRef.current;
+    const leavingPid = matchPlayerIdRef.current ?? profile.playerId;
+
+    // Immediately invalidate polls & return straight to the Arena Lobby (no Defeat popup)
+    roomEpochRef.current += 1;
+    roomRef.current = null;
+    matchPlayerIdRef.current = null;
+    setMatchPlayerId(null);
+    setRoom(null);
+    setResultSummary(null);
+    setWaitSeconds(0);
+    setBusy(false);
+    setError("");
+    resetMatchRefs();
+
+    if (typeof window !== "undefined" && window.location.search.includes("room=")) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("room");
+      window.history.replaceState({}, "", url.pathname + url.search);
+    }
+
+    // Best-effort notify server so opponents aren't stuck waiting
+    if (leavingRoom) {
+      if (leavingRoom.status === "waiting") {
+        void fetch(
+          `/api/matchmaking/queue?code=${encodeURIComponent(leavingRoom.code)}&playerId=${encodeURIComponent(leavingPid)}`,
+          { method: "DELETE" }
+        ).catch(() => {});
+      } else if (leavingRoom.status === "countdown" || leavingRoom.status === "active") {
+        void fetch("/api/matchmaking/state", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            code: leavingRoom.code,
+            playerId: leavingPid,
+            forfeited: true,
+          }),
+        }).catch(() => {});
+      }
     }
   };
 
@@ -941,16 +985,26 @@ function ArenaContent() {
                 style={{ width: `${myTugPct}%` }}
               />
             </div>
-            {room.status !== "finished" && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              {room.status !== "finished" && (
+                <button
+                  type="button"
+                  onClick={handleForfeit}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-[#09090B] px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-zinc-400 hover:border-[#FF5A36]/50 hover:text-[#FF5A36] transition"
+                >
+                  <Flag className="h-3 w-3" />
+                  Forfeit
+                </button>
+              )}
               <button
                 type="button"
-                onClick={handleForfeit}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-[#09090B] px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-zinc-400 hover:border-[#FF5A36]/50 hover:text-[#FF5A36] transition"
+                onClick={handleExitMatch}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/15 bg-white/[0.05] px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-zinc-200 hover:border-white/30 hover:text-white transition"
               >
-                <Flag className="h-3 w-3" />
-                Forfeit
+                <LogOut className="h-3 w-3" />
+                Exit
               </button>
-            )}
+            </div>
           </div>
         </div>
       )}
@@ -1091,14 +1145,24 @@ function ArenaContent() {
               <div className="text-[11px] font-mono text-zinc-500">
                 ROOM <span className="text-zinc-200 font-bold">{room.code}</span>
               </div>
-              <button
-                type="button"
-                onClick={handleForfeit}
-                className="flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-[#FF5A36] transition"
-              >
-                <Flag className="h-3.5 w-3.5" />
-                Forfeit Match
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleForfeit}
+                  className="flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-[#FF5A36] transition"
+                >
+                  <Flag className="h-3.5 w-3.5" />
+                  Forfeit
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExitMatch}
+                  className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-white/30 hover:text-white transition"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Exit Match
+                </button>
+              </div>
             </div>
           </div>
         </div>

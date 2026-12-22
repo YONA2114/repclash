@@ -383,7 +383,7 @@ export async function createOrJoinQueue(
   player: PlayerJoinInput
 ): Promise<{ room: MatchRoom; matched: boolean }> {
   const pool = normalizeCategoryPool(categories);
-  const clampedMax = maxPlayers >= 3 ? 4 : 2;
+  const clampedMax = Math.max(2, Math.min(4, Math.round(maxPlayers || 2)));
   const bucket = queueBucketKey(mode, clampedMax);
   const match = await findMatchingOpenRoom(bucket, pool, player.playerId);
 

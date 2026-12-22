@@ -511,9 +511,8 @@ export function QueuePanel({
             </span>
           </div>
           <div className="grid grid-cols-3 gap-2.5">
-            {(mode === "private" ? [2, 3, 4] : [2, 4]).map((size) => {
-              const active =
-                mode === "private" ? maxPlayers === size : (maxPlayers >= 3 ? 4 : 2) === size;
+            {[2, 3, 4].map((size) => {
+              const active = Math.max(2, Math.min(4, maxPlayers)) === size;
               return (
                 <button
                   key={size}
@@ -523,17 +522,17 @@ export function QueuePanel({
                     active
                       ? "border-[#00D8FF] bg-[#00D8FF]/12 text-white"
                       : "border-white/[0.08] bg-[#09090B]/70 text-zinc-400 hover:border-white/20"
-                  } ${mode !== "private" && size === 4 ? "col-span-2" : ""}`}
+                  }`}
                 >
-                  <div className="font-display text-2xl font-extrabold leading-none">
-                    {size === 2 ? "1v1 (2P)" : size === 3 ? "3 Players" : "Squad (4P)"}
+                  <div className="font-display text-xl sm:text-2xl font-extrabold leading-none">
+                    {size === 2 ? "1v1 (2P)" : size === 3 ? "Trio (3P)" : "Squad (4P)"}
                   </div>
                   <div className="mt-1 text-[10px] font-mono text-zinc-400">
                     {size === 2
-                      ? "Classic head-to-head"
+                      ? "Head-to-head"
                       : mode === "private"
                         ? `Up to ${size} friends`
-                        : "Random 4-player battle"}
+                        : `${size}-player online`}
                   </div>
                 </button>
               );
@@ -565,7 +564,7 @@ export function QueuePanel({
           </div>
 
           <h3 className="mt-3 font-display text-3xl font-extrabold uppercase tracking-wide text-white">
-            {modeMeta.name} · {maxPlayers >= 3 && mode !== "private" ? "4P" : `${maxPlayers}P`}
+            {modeMeta.name} · {maxPlayers}P
           </h3>
           <ul className="mt-3 space-y-2">
             {modeMeta.rules.map((r) => (
@@ -621,7 +620,7 @@ export function QueuePanel({
               ) : (
                 <Swords className="h-4 w-4" />
               )}
-              Find {maxPlayers >= 3 ? "4P Squad" : "1v1"} Match
+              Find {maxPlayers === 2 ? "1v1" : maxPlayers === 3 ? "3P Trio" : "4P Squad"} Match
             </button>
           )}
         </div>
