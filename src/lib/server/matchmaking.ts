@@ -1,12 +1,16 @@
 import { BOT_ROSTER, CATEGORIES, getInitials, MODES } from "@/lib/catalog";
 import { quantizeCompactPose, synthesizePose } from "@/lib/pose/math";
 import {
+  createRoomRecord,
   findMatchingOpenRoom,
   getRoom,
   getStorageBackend,
-  pushQueueCode,
+  joinRoomPlayerAtomic,
+  patchPlayerStateAtomic,
   removeQueueCode,
-  saveRoom,
+  removeWaitingPlayerAtomic,
+  updateRoomMetaAtomic,
+  type PlayerStatePatch,
 } from "@/lib/server/store";
 import type {
   BattleModeId,
@@ -388,24 +392,59 @@ export async function createOrJoinQueue(
   const match = await findMatchingOpenRoom(bucket, pool, player.playerId);
 
   if (match) {
-    const existing = match.room;
-    const prevPoolLen = (existing.exercisePool ?? [existing.category]).length;
-    existing.exercisePool = match.overlap;
-    existing.category = pickRandomCategory(match.overlap);
-    existing.selectedFromPool = prevPoolLen > 1 || pool.length > 1;
-    existing.players.push(createPlayerState(player, existing.category));
+    const prevPoolLen = (match.room.exercisePool ?? [match.room.category]).length;
+    const joinRes = await joinRoomPlayerAtomic(
+      match.room.code,
+      createPlayerState(player, match.room.category),
+      match.room.maxPlayers || clampedMax
+    );
 
-    const now = Date.now();
-    if (existing.players.length >= existing.maxPlayers) {
-      await removeQueueCode(bucket, existing.code);
-      startCountdown(existing, now);
-    } else if (existing.maxPlayers > 2 && existing.players.length >= 2 && !existing.autoStartAt) {
-      existing.autoStartAt = now + 15_000;
+    if (joinRes.room && !joinRes.error) {
+      const existing = joinRes.room;
+      const roomPool =
+        existing.exercisePool && existing.exercisePool.length > 0
+          ? existing.exercisePool
+          : [existing.category];
+      const overlap = roomPool.filter((c) => pool.includes(c));
+      const effectivePool = overlap.length > 0 ? overlap : match.overlap;
+      existing.exercisePool = effectivePool;
+      existing.category = pickRandomCategory(effectivePool);
+      existing.selectedFromPool = prevPoolLen > 1 || pool.length > 1;
+
+      const now = Date.now();
+      let clearBucket = false;
+      let initExercise: ExerciseKind | undefined;
+      let initLastRepAt: number | undefined;
+
+      if (existing.status === "waiting" && existing.players.length >= existing.maxPlayers) {
+        clearBucket = true;
+        await removeQueueCode(bucket, existing.code);
+        startCountdown(existing, now);
+        initExercise =
+          existing.category === "situps"
+            ? "situp"
+            : existing.category === "pushups"
+              ? "pushup"
+              : "squat";
+        initLastRepAt = existing.startedAt ?? now;
+      } else if (
+        existing.status === "waiting" &&
+        existing.maxPlayers > 2 &&
+        existing.players.length >= 2 &&
+        !existing.autoStartAt
+      ) {
+        existing.autoStartAt = now + 15_000;
+      }
+
+      const prevStatus = existing.status;
+      advanceRoomState(existing, now);
+      const saved = await updateRoomMetaAtomic(existing, {
+        clearBucket: clearBucket || existing.status !== prevStatus || existing.status !== "waiting",
+        initExercise,
+        initLastRepAt,
+      });
+      return { room: saved, matched: true };
     }
-
-    advanceRoomState(existing, now);
-    await saveRoom(existing);
-    return { room: existing, matched: true };
   }
 
   const code = generateRoomCode();
@@ -434,9 +473,8 @@ export async function createOrJoinQueue(
     players: [createPlayerState(player, initialCategory)],
     storageBackend: getStorageBackend(),
   };
-  await saveRoom(room);
-  await pushQueueCode(bucket, code);
-  return { room, matched: false };
+  const saved = await createRoomRecord(room, bucket);
+  return { room: saved, matched: false };
 }
 
 export async function createPrivateRoom(
@@ -473,7 +511,100 @@ export async function createPrivateRoom(
     players: [createPlayerState(player, initialCategory)],
     storageBackend: getStorageBackend(),
   };
-  await saveRoom(room);
+  return await createRoomRecord(room, null);
+}
+
+export async function joinWaitingRoom(
+  code: string,
+  player: PlayerJoinInput
+): Promise<{ room: MatchRoom | null; error?: "NOT_FOUND" | "STARTED" | "FULL" }> {
+  const current = await getRoom(code);
+  if (!current) return { room: null, error: "NOT_FOUND" };
+  const maxP = Math.max(2, Math.min(4, current.maxPlayers || 2));
+  const joinRes = await joinRoomPlayerAtomic(
+    current.code,
+    createPlayerState(player, current.category),
+    maxP
+  );
+  if (joinRes.error || !joinRes.room) return joinRes;
+
+  const room = joinRes.room;
+  const prevStatus = room.status;
+  const now = Date.now();
+  advanceRoomState(room, now);
+  const startedNow = prevStatus === "waiting" && room.status === "countdown";
+  const bots = room.players.filter((p) => p.isBot);
+  const updated =
+    room.status !== prevStatus || bots.length > 0
+      ? await updateRoomMetaAtomic(room, {
+          clearBucket: room.status !== "waiting",
+          bots: bots.length > 0 ? bots : undefined,
+          initExercise: startedNow
+            ? room.category === "situps"
+              ? "situp"
+              : room.category === "pushups"
+                ? "pushup"
+                : "squat"
+            : undefined,
+          initLastRepAt: startedNow ? room.startedAt ?? now : undefined,
+        })
+      : room;
+  return { room: updated };
+}
+
+export async function getRoomAndAdvance(
+  code: string,
+  now = Date.now()
+): Promise<MatchRoom | null> {
+  const room = await getRoom(code);
+  if (!room) return null;
+  const prevStatus = room.status;
+  advanceRoomState(room, now);
+  const bots = room.players.filter((p) => p.isBot);
+  if (room.status !== prevStatus || (room.status === "active" && bots.length > 0)) {
+    const startedNow = prevStatus === "waiting" && room.status === "countdown";
+    return await updateRoomMetaAtomic(room, {
+      clearBucket: room.status !== "waiting",
+      bots: bots.length > 0 ? bots : undefined,
+      initExercise: startedNow
+        ? room.category === "situps"
+          ? "situp"
+          : room.category === "pushups"
+            ? "pushup"
+            : "squat"
+        : undefined,
+      initLastRepAt: startedNow ? room.startedAt ?? now : undefined,
+    });
+  }
+  return room;
+}
+
+export async function syncPlayerStateAndAdvance(
+  code: string,
+  playerId: string,
+  patch: PlayerStatePatch,
+  now = Date.now()
+): Promise<MatchRoom | null> {
+  const room = await patchPlayerStateAtomic(code, playerId, patch, now);
+  if (!room) return null;
+  const prevStatus = room.status;
+  advanceRoomState(room, now);
+  const bots = room.players.filter((p) => p.isBot);
+  if (room.status !== prevStatus || (room.status === "active" && bots.length > 0)) {
+    const startedNow = prevStatus === "waiting" && room.status === "countdown";
+    return await updateRoomMetaAtomic(room, {
+      clearBucket: room.status !== "waiting",
+      bots: bots.length > 0 ? bots : undefined,
+      initExercise: startedNow
+        ? room.category === "situps"
+          ? "situp"
+          : room.category === "pushups"
+            ? "pushup"
+            : "squat"
+        : undefined,
+      initLastRepAt: startedNow ? room.startedAt ?? now : undefined,
+    });
+  }
   return room;
 }
 
@@ -482,8 +613,19 @@ export async function startWaitingRoom(code: string): Promise<MatchRoom | null> 
   if (!room) return null;
   if (room.status === "waiting" && room.players.length >= 2) {
     await removeQueueCode(queueBucketKey(room.mode, room.maxPlayers || 2), room.code);
-    startCountdown(room, Date.now());
-    await saveRoom(room);
+    const now = Date.now();
+    startCountdown(room, now);
+    const initExercise: ExerciseKind =
+      room.category === "situps"
+        ? "situp"
+        : room.category === "pushups"
+          ? "pushup"
+          : "squat";
+    return await updateRoomMetaAtomic(room, {
+      clearBucket: true,
+      initExercise,
+      initLastRepAt: room.startedAt ?? now,
+    });
   }
   return room;
 }
@@ -497,39 +639,47 @@ export async function attachBotOpponent(
   if (!room) return null;
   const maxP = Math.max(2, Math.min(4, room.maxPlayers || 2));
   if (room.status !== "waiting") {
-    advanceRoomState(room);
-    await saveRoom(room);
-    return room;
+    return await getRoomAndAdvance(code, Date.now());
   }
 
   await removeQueueCode(queueBucketKey(room.mode, maxP), room.code);
   const taken = new Set(room.players.map((p) => p.name));
   const slots = fillAll ? maxP - room.players.length : Math.min(1, maxP - room.players.length);
+  const addedBots: MatchPlayerState[] = [];
   for (let i = 0; i < slots; i++) {
     const bot = createBotPlayer(room.category, difficulty, taken);
     taken.add(bot.name);
     room.players.push(bot);
+    addedBots.push(bot);
   }
+  const now = Date.now();
+  let initExercise: ExerciseKind | undefined;
+  let initLastRepAt: number | undefined;
   if (room.players.length >= 2) {
-    startCountdown(room, Date.now());
+    startCountdown(room, now);
+    initExercise =
+      room.category === "situps"
+        ? "situp"
+        : room.category === "pushups"
+          ? "pushup"
+          : "squat";
+    initLastRepAt = room.startedAt ?? now;
   }
-  await saveRoom(room);
-  return room;
+  return await updateRoomMetaAtomic(room, {
+    clearBucket: true,
+    bots: addedBots,
+    initExercise,
+    initLastRepAt,
+  });
 }
 
 export async function cancelQueueRoom(code: string, playerId?: string): Promise<void> {
   const room = await getRoom(code);
   if (!room) return;
   if (room.status !== "waiting") return;
-  if (playerId) {
-    room.players = room.players.filter((p) => p.playerId !== playerId);
-  }
-  if (!playerId || room.players.length === 0) {
-    await removeQueueCode(queueBucketKey(room.mode, room.maxPlayers || 2), room.code);
-    return;
-  }
-  if (room.players.length < 2) {
-    room.autoStartAt = null;
-  }
-  await saveRoom(room);
+  await removeWaitingPlayerAtomic(
+    code,
+    playerId,
+    queueBucketKey(room.mode, room.maxPlayers || 2)
+  );
 }

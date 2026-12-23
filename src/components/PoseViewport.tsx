@@ -36,6 +36,8 @@ interface PoseViewportProps {
   active: boolean;
   resetSignal?: number;
   initialSource?: TrackingSource;
+  liveScore?: number;
+  opponentScore?: number;
   onSourceChange?: (source: TrackingSource) => void;
   onSnapshot: (snap: PoseEngineSnapshot) => void;
 }
@@ -48,6 +50,8 @@ export function PoseViewport({
   active,
   resetSignal = 0,
   initialSource = "camera",
+  liveScore,
+  opponentScore,
   onSourceChange,
   onSnapshot,
 }: PoseViewportProps) {
@@ -651,13 +655,13 @@ export function PoseViewport({
         </div>
 
         {/* Bottom HUD Bar */}
-        <div className="pointer-events-none absolute inset-x-3 bottom-3 flex items-end justify-between gap-3">
-          <div className="flex items-center gap-3 rounded-2xl border border-white/[0.1] bg-[#09090B]/85 px-4 py-2 backdrop-blur-md">
+        <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-wrap items-end justify-between gap-2">
+          <div className="flex items-center gap-2.5 sm:gap-3 rounded-2xl border border-white/[0.1] bg-[#09090B]/85 px-3 sm:px-4 py-2 backdrop-blur-md">
             <div>
-              <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+              <div className="text-[9px] sm:text-[10px] font-mono uppercase tracking-wider text-zinc-400">
                 {category === "freeform" ? "Live Move" : "Active Target"}
               </div>
-              <div className="font-display text-xl font-bold uppercase leading-none text-white">
+              <div className="font-display text-lg sm:text-xl font-bold uppercase leading-none text-white">
                 {hud.exercise === "squat"
                   ? "Squats"
                   : hud.exercise === "situp"
@@ -667,22 +671,40 @@ export function PoseViewport({
             </div>
             <div className="h-7 w-px bg-white/10" />
             <div>
-              <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+              <div className="text-[9px] sm:text-[10px] font-mono uppercase tracking-wider text-zinc-400">
                 Phase
               </div>
-              <div className="font-mono text-sm font-bold" style={{ color: catMeta.accent }}>
+              <div className="font-mono text-xs sm:text-sm font-bold" style={{ color: catMeta.accent }}>
                 {hud.phase}
               </div>
             </div>
             <div className="h-7 w-px bg-white/10" />
             <div>
-              <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+              <div className="text-[9px] sm:text-[10px] font-mono uppercase tracking-wider text-zinc-400">
                 Angle
               </div>
-              <div className="font-mono text-sm font-bold text-white tabular-nums">
+              <div className="font-mono text-xs sm:text-sm font-bold text-white tabular-nums">
                 {hud.angleDeg}°
               </div>
             </div>
+            {typeof liveScore === "number" && (
+              <>
+                <div className="h-7 w-px bg-white/10" />
+                <div>
+                  <div className="text-[9px] sm:text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                    Points
+                  </div>
+                  <div className="font-mono text-xs sm:text-sm font-bold text-[#C8FF00] tabular-nums">
+                    {liveScore.toLocaleString()}
+                    {typeof opponentScore === "number" && (
+                      <span className="text-[#FF5A36] ml-1">
+                        vs {opponentScore.toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           <div

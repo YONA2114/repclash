@@ -92,6 +92,7 @@ function ArenaContent() {
   const [enduranceLastRepAt, setEnduranceLastRepAt] = useState<number>(0);
   const [matchPlayerId, setMatchPlayerId] = useState<string | null>(null);
   const [resultSummary, setResultSummary] = useState<FinalResultState | null>(null);
+  const [syncState, setSyncState] = useState<"live" | "reconnecting" | "lost">("live");
 
   const roomRef = useRef<MatchRoom | null>(null);
   const roomEpochRef = useRef<number>(0);
@@ -106,6 +107,12 @@ function ArenaContent() {
   const timedFallbackRef = useRef<boolean>(false);
   const raceHitAtRef = useRef<number>(0);
   const raceFallbackRef = useRef<boolean>(false);
+  const reqSeqRef = useRef<number>(0);
+  const appliedSeqRef = useRef<number>(0);
+  const inFlightSinceRef = useRef<number>(0);
+  const lastPushAtRef = useRef<number>(0);
+  const failCountRef = useRef<number>(0);
+  const pushStateNowRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     roomRef.current = room;
@@ -125,11 +132,56 @@ function ArenaContent() {
     raceHitAtRef.current = 0;
     raceFallbackRef.current = false;
     prevTotalRepsRef.current = 0;
+    reqSeqRef.current = 0;
+    appliedSeqRef.current = 0;
+    inFlightSinceRef.current = 0;
+    lastPushAtRef.current = 0;
+    failCountRef.current = 0;
+    setSyncState("live");
     const now = Date.now();
     enduranceLastRepRef.current = now;
     setEnduranceLastRepAt(now);
     snapRef.current = null;
     setMySnap(null);
+  }, []);
+
+  const mergeRoomMonotonic = useCallback((incoming: MatchRoom): MatchRoom => {
+    const prev = roomRef.current;
+    if (!prev || prev.code !== incoming.code) return incoming;
+    const statusRank: Record<MatchRoom["status"], number> = {
+      waiting: 0,
+      matched: 1,
+      countdown: 2,
+      active: 3,
+      finished: 4,
+    };
+    const nextStatus =
+      statusRank[incoming.status] >= statusRank[prev.status]
+        ? incoming.status
+        : prev.status;
+
+    const prevById = new Map(prev.players.map((p) => [p.playerId, p]));
+    const mergedPlayers = incoming.players.map((p) => {
+      const old = prevById.get(p.playerId);
+      if (!old) return p;
+      return {
+        ...p,
+        squats: Math.max(old.squats, p.squats),
+        situps: Math.max(old.situps, p.situps),
+        pushups: Math.max(old.pushups ?? 0, p.pushups ?? 0),
+        totalReps: Math.max(old.totalReps, p.totalReps),
+        score: Math.max(old.score, p.score),
+        perfectReps: Math.max(old.perfectReps, p.perfectReps),
+        forfeited: Boolean(old.forfeited || p.forfeited),
+        failedEndurance: Boolean(old.failedEndurance || p.failedEndurance),
+      };
+    });
+
+    return {
+      ...incoming,
+      status: nextStatus,
+      players: mergedPlayers,
+    };
   }, []);
 
   const finalizeMatch = useCallback(
@@ -552,6 +604,10 @@ function ArenaContent() {
       const now = Date.now();
       enduranceLastRepRef.current = now;
       setEnduranceLastRepAt(now);
+      // Immediately push every newly completed rep to the server for instant rival updates
+      if (now - lastPushAtRef.current >= 160) {
+        pushStateNowRef.current?.();
+      }
     }
     setMySnap(snap);
   }, []);
@@ -587,6 +643,10 @@ function ArenaContent() {
           setEnduranceLastRepAt(now);
           enduranceFailedRef.current = false;
           prevTotalRepsRef.current = 0;
+          // Promote locally right at 0 so tracking/points NEVER freeze waiting on a poll
+          const promoted: MatchRoom = { ...current, status: "active" };
+          roomRef.current = promoted;
+          setRoom(promoted);
         }
       }
 
@@ -706,21 +766,28 @@ function ArenaContent() {
     return () => clearInterval(t);
   }, [roomCode, roomStatus, profile.playerId, profile.soundEnabled, finalizeMatch]);
 
-  // Stable Room Polling & State Push Loop (keyed on roomCode & roomStatus, not room object!)
+  // Stable Room Polling & State Push Loop (sequence-guarded + instant rep push)
   useEffect(() => {
     if (!roomCode || roomStatus === "finished") return;
 
     let cancelled = false;
     const epoch = roomEpochRef.current;
-    const intervalMs = roomStatus === "active" ? 550 : 900;
+    const intervalMs = roomStatus === "active" ? 450 : 850;
 
-    const timer = setInterval(async () => {
+    const runPoll = async (force = false) => {
       const current = roomRef.current;
       if (cancelled || !current || current.status === "finished") return;
+      const now = Date.now();
+      if (!force && inFlightSinceRef.current > 0 && now - inFlightSinceRef.current < 1800) {
+        return;
+      }
+      const seq = ++reqSeqRef.current;
+      inFlightSinceRef.current = now;
       const pid = matchPlayerIdRef.current ?? profile.playerId;
 
       try {
         if (current.status === "active" && snapRef.current) {
+          lastPushAtRef.current = now;
           const s = snapRef.current;
           const res = await fetch("/api/matchmaking/state", {
             method: "POST",
@@ -744,51 +811,89 @@ function ArenaContent() {
               source: sourceRef.current,
             }),
           });
-          if (!res.ok) return;
+          if (!res.ok) {
+            failCountRef.current += 1;
+            if (!cancelled && epoch === roomEpochRef.current) {
+              setSyncState(res.status === 404 && failCountRef.current >= 3 ? "lost" : "reconnecting");
+            }
+            return;
+          }
           const data = (await res.json()) as { room?: MatchRoom };
           if (
             !cancelled &&
             epoch === roomEpochRef.current &&
             roomRef.current?.code === current.code &&
-            data.room
+            data.room &&
+            seq >= appliedSeqRef.current
           ) {
-            setRoom(data.room);
-            if (data.room.status === "finished") {
-              finalizeMatch(data.room);
+            appliedSeqRef.current = seq;
+            failCountRef.current = 0;
+            setSyncState("live");
+            const nextRoom = mergeRoomMonotonic(data.room);
+            roomRef.current = nextRoom;
+            setRoom(nextRoom);
+            if (nextRoom.status === "finished") {
+              finalizeMatch(nextRoom);
             }
           }
         } else {
-          const res = await fetch(`/api/matchmaking/room?code=${current.code}`);
-          if (!res.ok) return;
+          const res = await fetch(`/api/matchmaking/room?code=${encodeURIComponent(current.code)}`, {
+            cache: "no-store",
+          });
+          if (!res.ok) {
+            failCountRef.current += 1;
+            if (!cancelled && epoch === roomEpochRef.current) {
+              setSyncState(res.status === 404 && failCountRef.current >= 3 ? "lost" : "reconnecting");
+            }
+            return;
+          }
           const data = (await res.json()) as { room?: MatchRoom };
           if (
             !cancelled &&
             epoch === roomEpochRef.current &&
             roomRef.current?.code === current.code &&
-            data.room
+            data.room &&
+            seq >= appliedSeqRef.current
           ) {
-            if (
-              current.status === "waiting" &&
-              data.room.status !== "waiting"
-            ) {
+            appliedSeqRef.current = seq;
+            failCountRef.current = 0;
+            setSyncState("live");
+            if (current.status === "waiting" && data.room.status !== "waiting") {
               sfx.matchFound(profile.soundEnabled);
             }
-            setRoom(data.room);
-            if (data.room.status === "finished") {
-              finalizeMatch(data.room);
+            const nextRoom = mergeRoomMonotonic(data.room);
+            roomRef.current = nextRoom;
+            setRoom(nextRoom);
+            if (nextRoom.status === "finished") {
+              finalizeMatch(nextRoom);
             }
           }
         }
       } catch {
-        // transient poll error ignored
+        failCountRef.current += 1;
+        if (!cancelled && epoch === roomEpochRef.current) {
+          setSyncState("reconnecting");
+        }
+      } finally {
+        if (seq === reqSeqRef.current) {
+          inFlightSinceRef.current = 0;
+        }
       }
-    }, intervalMs);
+    };
+
+    pushStateNowRef.current = () => {
+      void runPoll(true);
+    };
+
+    void runPoll(true);
+    const timer = setInterval(() => void runPoll(false), intervalMs);
 
     return () => {
       cancelled = true;
+      pushStateNowRef.current = null;
       clearInterval(timer);
     };
-  }, [roomCode, roomStatus, profile.playerId, profile.soundEnabled, finalizeMatch]);
+  }, [roomCode, roomStatus, profile.playerId, profile.soundEnabled, finalizeMatch, mergeRoomMonotonic]);
 
   // Safety trigger if room transitions to finished via any path
   useEffect(() => {
@@ -808,8 +913,12 @@ function ArenaContent() {
     [opponents]
   );
 
-  const myScore = mySnap?.weightedScore ?? 0;
-  const myReps = mySnap?.totalReps ?? 0;
+  const meInRoom = useMemo(
+    () => room?.players.find((p) => p.playerId === activePlayerId) ?? null,
+    [room, activePlayerId]
+  );
+  const myScore = Math.max(mySnap?.weightedScore ?? 0, meInRoom?.score ?? 0);
+  const myReps = Math.max(mySnap?.totalReps ?? 0, meInRoom?.totalReps ?? 0);
   const oppScore = opponent?.score ?? 0;
 
   const tugTotal = Math.max(100, myScore + oppScore);
@@ -899,9 +1008,9 @@ function ArenaContent() {
 
   return (
     <div className="mx-auto max-w-7xl px-3.5 sm:px-6 pt-4 space-y-4">
-      {/* Top Battle Scoreboard HUD */}
+      {/* Sticky Top Battle Scoreboard HUD */}
       {room && (
-        <div className="rounded-2xl sm:rounded-3xl border border-white/[0.1] bg-[#111114] p-3 sm:p-4 shadow-2xl">
+        <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] sm:top-16 z-30 rounded-2xl sm:rounded-3xl border border-white/[0.12] bg-[#111114]/95 backdrop-blur-xl p-3 sm:p-4 shadow-2xl">
           <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-4">
             {/* Player side */}
             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -977,8 +1086,32 @@ function ArenaContent() {
             </div>
           </div>
 
-          {/* Tug-of-War Bar + quick mobile forfeit trigger */}
-          <div className="mt-3 flex items-center gap-3">
+          {/* Tug-of-War Bar + sync indicator + quick mobile forfeit trigger */}
+          <div className="mt-3 flex items-center gap-2.5 sm:gap-3">
+            <span
+              className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-mono uppercase tracking-wider ${
+                syncState === "live"
+                  ? "border-[#10B981]/35 bg-[#10B981]/10 text-[#10B981]"
+                  : syncState === "reconnecting"
+                    ? "border-[#FACC15]/40 bg-[#FACC15]/10 text-[#FACC15]"
+                    : "border-[#FF5A36]/45 bg-[#FF5A36]/15 text-[#FF5A36]"
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  syncState === "live"
+                    ? "bg-[#10B981] animate-pulse"
+                    : syncState === "reconnecting"
+                      ? "bg-[#FACC15] animate-pulse"
+                      : "bg-[#FF5A36]"
+                }`}
+              />
+              {syncState === "live"
+                ? "Live"
+                : syncState === "reconnecting"
+                  ? "Sync..."
+                  : "Lost"}
+            </span>
             <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#FF5A36]/60 flex">
               <div
                 className="h-full bg-[#C8FF00] transition-all duration-300"
@@ -1043,12 +1176,22 @@ function ArenaContent() {
               active={room.status === "active"}
               resetSignal={resetSignal}
               initialSource={source}
+              liveScore={myScore}
+              opponentScore={oppScore}
               onSourceChange={setSource}
               onSnapshot={onSnapshot}
             />
 
-            {/* Player Personal Rep Strip */}
-            <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
+            {/* Player Personal Rep & Live Points Strip */}
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 sm:gap-2.5">
+              <div className="rounded-2xl border border-[#C8FF00]/30 bg-[#C8FF00]/[0.08] px-2 py-2.5 text-center">
+                <div className="font-display text-xl sm:text-2xl font-extrabold text-[#C8FF00] tabular-nums leading-none">
+                  {myScore.toLocaleString()}
+                </div>
+                <div className="text-[9px] sm:text-[10px] font-mono uppercase tracking-wider text-[#C8FF00]/80 mt-1">
+                  Points
+                </div>
+              </div>
               <div className="rounded-2xl border border-white/[0.08] bg-[#111114] px-2 py-2.5 text-center">
                 <div className="font-display text-xl sm:text-2xl font-extrabold text-white tabular-nums leading-none">
                   {mySnap?.squats ?? 0}

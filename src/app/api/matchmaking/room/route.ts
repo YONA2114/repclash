@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { MODES } from "@/lib/catalog";
 import {
-  advanceRoomState,
   createPrivateRoom,
+  getRoomAndAdvance,
   normalizeCategoryPool,
   type PlayerJoinInput,
 } from "@/lib/server/matchmaking";
-import { getRoom, saveRoom } from "@/lib/server/store";
 import type { BattleModeId, CategoryId } from "@/types/game";
 
 export async function GET(req: NextRequest) {
@@ -14,13 +13,15 @@ export async function GET(req: NextRequest) {
   if (!code) {
     return NextResponse.json({ error: "Room code required" }, { status: 400 });
   }
-  const room = await getRoom(code);
-  if (!room) {
-    return NextResponse.json({ error: "Room not found or expired" }, { status: 404 });
+  try {
+    const room = await getRoomAndAdvance(code, Date.now());
+    if (!room) {
+      return NextResponse.json({ error: "Room not found or expired" }, { status: 404 });
+    }
+    return NextResponse.json({ room });
+  } catch {
+    return NextResponse.json({ error: "Failed to load room" }, { status: 500 });
   }
-  advanceRoomState(room, Date.now());
-  await saveRoom(room);
-  return NextResponse.json({ room });
 }
 
 export async function POST(req: NextRequest) {

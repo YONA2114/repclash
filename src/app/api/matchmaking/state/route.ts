@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { advanceRoomState } from "@/lib/server/matchmaking";
-import { getRoom, saveRoom } from "@/lib/server/store";
+import { syncPlayerStateAndAdvance } from "@/lib/server/matchmaking";
+import type { PlayerStatePatch } from "@/lib/server/store";
 import type {
   CompactPosePacket,
   ExerciseKind,
@@ -34,40 +34,36 @@ export async function POST(req: NextRequest) {
     if (!body.code || !body.playerId) {
       return NextResponse.json({ error: "Missing code or playerId" }, { status: 400 });
     }
-    const room = await getRoom(body.code);
+
+    const patch: PlayerStatePatch = {};
+    if (typeof body.squats === "number") patch.squats = Math.max(0, Math.min(2000, Math.round(body.squats)));
+    if (typeof body.situps === "number") patch.situps = Math.max(0, Math.min(2000, Math.round(body.situps)));
+    if (typeof body.pushups === "number") patch.pushups = Math.max(0, Math.min(2000, Math.round(body.pushups)));
+    if (typeof body.totalReps === "number") patch.totalReps = Math.max(0, Math.min(4000, Math.round(body.totalReps)));
+    if (typeof body.score === "number") patch.score = Math.max(0, Math.min(1_000_000, Math.round(body.score)));
+    if (typeof body.perfectReps === "number") patch.perfectReps = Math.max(0, Math.round(body.perfectReps));
+    if (typeof body.combo === "number") patch.combo = Math.max(0, Math.round(body.combo));
+    if (typeof body.avgFormPct === "number") patch.avgFormPct = Math.max(0, Math.min(100, Math.round(body.avgFormPct)));
+    if (typeof body.rpm === "number") patch.rpm = Math.max(0, Math.min(240, Math.round(body.rpm)));
+    if (body.phase) patch.phase = body.phase;
+    if (body.currentExercise) patch.currentExercise = body.currentExercise;
+    if (typeof body.depthPct === "number") patch.depthPct = Math.max(0, Math.min(100, Math.round(body.depthPct)));
+    if (Array.isArray(body.compactPose) && body.compactPose.length <= 32) {
+      patch.compactPose = body.compactPose;
+    }
+    if (body.source === "camera" || body.source === "demo") patch.source = body.source;
+    if (body.forfeited) patch.forfeited = true;
+    if (body.failedEndurance) patch.failedEndurance = true;
+
+    const room = await syncPlayerStateAndAdvance(
+      body.code,
+      body.playerId,
+      patch,
+      Date.now()
+    );
     if (!room) {
       return NextResponse.json({ error: "Room not found" }, { status: 404 });
     }
-
-    const player = room.players.find((p) => p.playerId === body.playerId);
-    if (player && room.status !== "finished") {
-      const now = Date.now();
-      player.lastSeenAt = now;
-      if (typeof body.squats === "number") player.squats = Math.max(0, Math.min(2000, body.squats));
-      if (typeof body.situps === "number") player.situps = Math.max(0, Math.min(2000, body.situps));
-      if (typeof body.pushups === "number") player.pushups = Math.max(0, Math.min(2000, body.pushups));
-      if (typeof body.totalReps === "number") {
-        if (body.totalReps > player.totalReps) player.lastRepAt = now;
-        player.totalReps = Math.max(0, Math.min(4000, body.totalReps));
-      }
-      if (typeof body.score === "number") player.score = Math.max(0, Math.min(1_000_000, body.score));
-      if (typeof body.perfectReps === "number") player.perfectReps = Math.max(0, body.perfectReps);
-      if (typeof body.combo === "number") player.combo = Math.max(0, body.combo);
-      if (typeof body.avgFormPct === "number") player.avgFormPct = Math.max(0, Math.min(100, body.avgFormPct));
-      if (typeof body.rpm === "number") player.rpm = Math.max(0, Math.min(240, body.rpm));
-      if (body.phase) player.phase = body.phase;
-      if (body.currentExercise) player.currentExercise = body.currentExercise;
-      if (typeof body.depthPct === "number") player.depthPct = Math.max(0, Math.min(100, body.depthPct));
-      if (Array.isArray(body.compactPose) && body.compactPose.length <= 32) {
-        player.compactPose = body.compactPose;
-      }
-      if (body.source === "camera" || body.source === "demo") player.source = body.source;
-      if (body.forfeited) player.forfeited = true;
-      if (body.failedEndurance) player.failedEndurance = true;
-    }
-
-    advanceRoomState(room, Date.now());
-    await saveRoom(room);
     return NextResponse.json({ room });
   } catch {
     return NextResponse.json({ error: "Sync failed" }, { status: 500 });

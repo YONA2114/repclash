@@ -206,7 +206,7 @@ export interface MatchRoom {
   winnerIds?: string[];        // supports multi-player ties
   winReason: string | null;
   players: MatchPlayerState[];
-  storageBackend: "redis" | "memory";
+  storageBackend: "supabase" | "redis" | "memory";
 }
 
 export interface FriendRecord {

@@ -1,10 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import {
-  advanceRoomState,
-  createPlayerState,
-  type PlayerJoinInput,
-} from "@/lib/server/matchmaking";
-import { getRoom, saveRoom } from "@/lib/server/store";
+import { joinWaitingRoom, type PlayerJoinInput } from "@/lib/server/matchmaking";
 
 export async function POST(req: NextRequest) {
   try {
@@ -18,35 +13,26 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const room = await getRoom(body.code);
-    if (!room) {
+    const result = await joinWaitingRoom(body.code, body.player);
+    if (result.error === "NOT_FOUND" || !result.room) {
       return NextResponse.json(
         { error: "Room code not found. Double-check or create a new room." },
         { status: 404 }
       );
     }
-    const maxP = Math.max(2, Math.min(4, room.maxPlayers || 2));
-    const alreadyIn = room.players.some(
-      (p) => p.playerId === body.player!.playerId
-    );
-    if (!alreadyIn) {
-      if (room.status !== "waiting") {
-        return NextResponse.json(
-          { error: "That battle has already started." },
-          { status: 409 }
-        );
-      }
-      if (room.players.length >= maxP) {
-        return NextResponse.json(
-          { error: `Room is already full (${maxP}/${maxP} players).` },
-          { status: 409 }
-        );
-      }
-      room.players.push(createPlayerState(body.player, room.category));
+    if (result.error === "STARTED") {
+      return NextResponse.json(
+        { error: "That battle has already started." },
+        { status: 409 }
+      );
     }
-    advanceRoomState(room, Date.now());
-    await saveRoom(room);
-    return NextResponse.json({ room });
+    if (result.error === "FULL") {
+      return NextResponse.json(
+        { error: `Room is already full (${result.room.maxPlayers || 2}/${result.room.maxPlayers || 2} players).` },
+        { status: 409 }
+      );
+    }
+    return NextResponse.json({ room: result.room });
   } catch {
     return NextResponse.json({ error: "Failed to join room" }, { status: 500 });
   }
