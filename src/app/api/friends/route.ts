@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getFriendCode, getRankInfo } from "@/lib/catalog";
+import { isUuid, sanitizeSearchQuery } from "@/lib/security/validate";
 import { createClient, isServerSupabaseConfigured } from "@/lib/supabase/server";
 import type { BattleModeId, FriendRecord, RoomInviteRecord } from "@/types/game";
 
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest) {
   const supabase = await createClient();
   const { data: claimsData } = await supabase.auth.getClaims();
   const userId = claimsData?.claims?.sub;
-  if (!userId) {
+  if (!userId || !isUuid(userId)) {
     return NextResponse.json({
       authenticated: false,
       friends: [],
@@ -43,9 +44,8 @@ export async function GET(req: NextRequest) {
   }
 
   const myFriendCode = getFriendCode(userId);
-  const q = (req.nextUrl.searchParams.get("q") ?? "").trim();
+  const q = sanitizeSearchQuery(req.nextUrl.searchParams.get("q") ?? "");
 
-  // Fetch friendships involving user and pending non-expired room invites
   const [{ data: rels }, { data: inviteRows }] = await Promise.all([
     supabase
       .from("friendships")
@@ -140,7 +140,7 @@ export async function GET(req: NextRequest) {
     };
   });
 
-  // Search players safely by friend code or name (no emails exposed)
+  // Search players safely with strictly sanitized alphanumeric terms (zero emails exposed)
   let searchResults: {
     userId: string;
     name: string;
@@ -154,15 +154,14 @@ export async function GET(req: NextRequest) {
   }[] = [];
 
   if (q.length >= 2) {
-    const clean = q.replace(/[%_]/g, "");
-    const upper = clean.toUpperCase().startsWith("RC-")
-      ? clean.toUpperCase()
-      : `RC-${clean.toUpperCase()}`;
+    const upper = q.toUpperCase().startsWith("RC-")
+      ? q.toUpperCase()
+      : `RC-${q.toUpperCase()}`;
     const { data: matches } = await supabase
       .from("leaderboard_entries")
       .select("user_id, name, friend_code, avatar_color, avatar_url, title, elo, wins, matches, total_reps")
       .neq("user_id", userId)
-      .or(`friend_code.ilike.%${clean}%,friend_code.eq.${upper},name.ilike.%${clean}%`)
+      .or(`friend_code.ilike.%${q}%,friend_code.eq.${upper},name.ilike.%${q}%`)
       .limit(12);
 
     const friendSet = new Set(friends.map((f) => f.userId));
@@ -206,28 +205,39 @@ export async function POST(req: NextRequest) {
   const supabase = await createClient();
   const { data: claimsData } = await supabase.auth.getClaims();
   const userId = claimsData?.claims?.sub;
-  if (!userId) {
+  if (!userId || !isUuid(userId)) {
     return NextResponse.json({ error: "Sign in with Google to add friends." }, { status: 401 });
   }
 
   try {
     const body = (await req.json()) as { targetUserId?: string; friendCodeOrName?: string };
-    let targetId = body.targetUserId ?? "";
+    let targetId = "";
 
-    if (!targetId && body.friendCodeOrName) {
-      const raw = body.friendCodeOrName.trim();
-      const upper = raw.toUpperCase();
+    if (body.targetUserId) {
+      if (!isUuid(body.targetUserId)) {
+        return NextResponse.json({ error: "Invalid player ID." }, { status: 400 });
+      }
+      targetId = body.targetUserId;
+    } else if (body.friendCodeOrName) {
+      const clean = sanitizeSearchQuery(body.friendCodeOrName);
+      if (clean.length < 2) {
+        return NextResponse.json(
+          { error: "Enter at least 2 letters/numbers or a Friend Code." },
+          { status: 400 }
+        );
+      }
+      const upper = clean.toUpperCase();
       const withPrefix = upper.startsWith("RC-") ? upper : `RC-${upper}`;
       const { data: found } = await supabase
         .from("leaderboard_entries")
         .select("user_id")
-        .or(`friend_code.eq.${upper},friend_code.eq.${withPrefix},name.ilike.${raw.replace(/[%_]/g, "")}`)
+        .or(`friend_code.eq.${upper},friend_code.eq.${withPrefix},name.ilike.${clean}`)
         .limit(1)
         .maybeSingle();
       targetId = found?.user_id ?? "";
     }
 
-    if (!targetId) {
+    if (!targetId || !isUuid(targetId)) {
       return NextResponse.json(
         { error: "Athlete not found. Ask them to sign in with Google once and share their Friend Code." },
         { status: 404 }
@@ -237,7 +247,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "You can't add yourself as a friend." }, { status: 400 });
     }
 
-    // Check existing relationship
     const { data: existing } = await supabase
       .from("friendships")
       .select("id, status, requester_id, addressee_id")
@@ -260,7 +269,6 @@ export async function POST(req: NextRequest) {
       if (existing.status === "pending") {
         return NextResponse.json({ ok: true, message: "Request already sent." });
       }
-      // If previously declined, delete old row and re-insert fresh pending request
       await supabase.from("friendships").delete().eq("id", existing.id);
     }
 
@@ -271,7 +279,8 @@ export async function POST(req: NextRequest) {
     });
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error(JSON.stringify({ event: "friends.create_failed", code: error.code }));
+      return NextResponse.json({ error: "Unable to send friend request right now." }, { status: 500 });
     }
     return NextResponse.json({ ok: true, message: "Friend request sent!" });
   } catch {
@@ -286,7 +295,7 @@ export async function PATCH(req: NextRequest) {
   const supabase = await createClient();
   const { data: claimsData } = await supabase.auth.getClaims();
   const userId = claimsData?.claims?.sub;
-  if (!userId) {
+  if (!userId || !isUuid(userId)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -295,7 +304,7 @@ export async function PATCH(req: NextRequest) {
       friendshipId?: string;
       action?: "accept" | "decline";
     };
-    if (!body.friendshipId || (body.action !== "accept" && body.action !== "decline")) {
+    if (!isUuid(body.friendshipId) || (body.action !== "accept" && body.action !== "decline")) {
       return NextResponse.json({ error: "Invalid request" }, { status: 400 });
     }
     const nextStatus = body.action === "accept" ? "accepted" : "declined";
@@ -306,7 +315,8 @@ export async function PATCH(req: NextRequest) {
       .eq("addressee_id", userId);
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error(JSON.stringify({ event: "friends.update_failed", code: error.code }));
+      return NextResponse.json({ error: "Unable to update friend request." }, { status: 500 });
     }
     return NextResponse.json({ ok: true, status: nextStatus });
   } catch {
@@ -321,12 +331,12 @@ export async function DELETE(req: NextRequest) {
   const supabase = await createClient();
   const { data: claimsData } = await supabase.auth.getClaims();
   const userId = claimsData?.claims?.sub;
-  if (!userId) {
+  if (!userId || !isUuid(userId)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const id = req.nextUrl.searchParams.get("id");
-  if (!id) {
-    return NextResponse.json({ error: "Missing friendship id" }, { status: 400 });
+  if (!isUuid(id)) {
+    return NextResponse.json({ error: "Invalid friendship id" }, { status: 400 });
   }
   const { error } = await supabase
     .from("friendships")
@@ -334,7 +344,8 @@ export async function DELETE(req: NextRequest) {
     .eq("id", id)
     .or(`requester_id.eq.${userId},addressee_id.eq.${userId}`);
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error(JSON.stringify({ event: "friends.delete_failed", code: error.code }));
+    return NextResponse.json({ error: "Unable to remove friend right now." }, { status: 500 });
   }
   return NextResponse.json({ ok: true });
 }

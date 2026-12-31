@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isRoomCode, isUuid, sanitizeRoomCode } from "@/lib/security/validate";
 import { createClient, isServerSupabaseConfigured } from "@/lib/supabase/server";
 
 export async function POST(req: NextRequest) {
@@ -8,7 +9,7 @@ export async function POST(req: NextRequest) {
   const supabase = await createClient();
   const { data: claimsData } = await supabase.auth.getClaims();
   const userId = claimsData?.claims?.sub;
-  if (!userId) {
+  if (!userId || !isUuid(userId)) {
     return NextResponse.json({ error: "Sign in with Google to invite friends." }, { status: 401 });
   }
 
@@ -20,14 +21,13 @@ export async function POST(req: NextRequest) {
       mode?: string;
       maxPlayers?: number;
     };
-    if (!body.roomCode || !body.toUserId) {
-      return NextResponse.json({ error: "Missing roomCode or toUserId" }, { status: 400 });
+    if (!isRoomCode(body.roomCode) || !isUuid(body.toUserId)) {
+      return NextResponse.json({ error: "Invalid room code or recipient." }, { status: 400 });
     }
     if (body.toUserId === userId) {
       return NextResponse.json({ error: "Cannot invite yourself" }, { status: 400 });
     }
 
-    // Verify they are accepted friends
     const { data: rel } = await supabase
       .from("friendships")
       .select("id")
@@ -42,18 +42,19 @@ export async function POST(req: NextRequest) {
     }
 
     const { error } = await supabase.from("room_invites").insert({
-      room_code: body.roomCode.trim().toUpperCase().slice(0, 8),
+      room_code: sanitizeRoomCode(body.roomCode),
       from_user_id: userId,
       to_user_id: body.toUserId,
-      category_label: (body.categoryLabel || "Random Pool").slice(0, 48),
-      mode: (body.mode || "blitz").slice(0, 20),
+      category_label: String(body.categoryLabel || "Random Pool").replace(/[^\w .-]/g, "").slice(0, 48),
+      mode: String(body.mode || "blitz").replace(/[^a-z_]/gi, "").slice(0, 20),
       max_players: Math.max(2, Math.min(4, Math.round(body.maxPlayers ?? 4))),
       status: "pending",
       expires_at: new Date(Date.now() + 20 * 60_000).toISOString(),
     });
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error(JSON.stringify({ event: "invite.create_failed", code: error.code }));
+      return NextResponse.json({ error: "Unable to send invite right now." }, { status: 500 });
     }
     return NextResponse.json({ ok: true });
   } catch {
@@ -68,7 +69,7 @@ export async function PATCH(req: NextRequest) {
   const supabase = await createClient();
   const { data: claimsData } = await supabase.auth.getClaims();
   const userId = claimsData?.claims?.sub;
-  if (!userId) {
+  if (!userId || !isUuid(userId)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -78,7 +79,7 @@ export async function PATCH(req: NextRequest) {
       action?: "accept" | "dismiss" | "restore";
     };
     if (
-      !body.inviteId ||
+      !isUuid(body.inviteId) ||
       (body.action !== "accept" && body.action !== "dismiss" && body.action !== "restore")
     ) {
       return NextResponse.json({ error: "Invalid request" }, { status: 400 });
@@ -96,7 +97,8 @@ export async function PATCH(req: NextRequest) {
       .eq("to_user_id", userId);
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error(JSON.stringify({ event: "invite.update_failed", code: error.code }));
+      return NextResponse.json({ error: "Unable to update invite right now." }, { status: 500 });
     }
     return NextResponse.json({ ok: true });
   } catch {

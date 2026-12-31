@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDailyChallenges, getTodayKey } from "@/lib/challenges";
 import { sendEmailViaResend } from "@/lib/email/send";
 import { buildReminderEmail } from "@/lib/email/templates";
+import { checkRateLimit } from "@/lib/security/rateLimit";
 import { createClient, isServerSupabaseConfigured } from "@/lib/supabase/server";
 
 export async function POST(req: NextRequest) {
@@ -14,6 +15,15 @@ export async function POST(req: NextRequest) {
   const userId = claimsData?.claims?.sub;
   if (!userId) {
     return NextResponse.json({ error: "Sign in with Google first" }, { status: 401 });
+  }
+
+  // Per-user cooldown to prevent email spam / quota exhaustion
+  const rl = checkRateLimit(`email_user:${userId}`, 5, 10 * 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many test emails sent recently. Try again in a few minutes." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
   }
 
   const { data: userData } = await supabase.auth.getUser();

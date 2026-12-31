@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ARENA_TITLES, computeLevelFromXp, getFriendCode } from "@/lib/catalog";
 import { getTodayKey, getWeekKey } from "@/lib/challenges";
+import {
+  sanitizeCallsign,
+  sanitizeHexColor,
+  sanitizeHttpsUrl,
+} from "@/lib/security/validate";
 import { createClient, isServerSupabaseConfigured } from "@/lib/supabase/server";
 import type { MatchHistoryEntry, PlayerProfile } from "@/types/game";
 
@@ -242,7 +247,8 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    const safeName = (p.name || "Athlete").trim().slice(0, 22) || "Athlete";
+    const safeName = sanitizeCallsign(p.name);
+    const safeColor = sanitizeHexColor(p.avatarColor);
     const safeElo = Math.max(400, Math.min(4000, Math.round(p.elo || 1000)));
     const safeXp = Math.max(0, Math.round(p.xp || 0));
     const safeCoins = Math.max(0, Math.round(p.coins || 0));
@@ -251,10 +257,7 @@ export async function PUT(req: NextRequest) {
       p.sensitivity === "strict" || p.sensitivity === "accessible"
         ? p.sensitivity
         : "standard";
-    const safeAvatarUrl =
-      p.avatarUrl && p.avatarUrl.startsWith("https://")
-        ? p.avatarUrl.slice(0, 500)
-        : null;
+    const safeAvatarUrl = sanitizeHttpsUrl(p.avatarUrl);
 
     const { error: profileError } = await supabase.from("profiles").upsert(
       {
@@ -262,7 +265,7 @@ export async function PUT(req: NextRequest) {
         display_name: safeName,
         email: verifiedEmail,
         avatar_url: safeAvatarUrl,
-        avatar_color: p.avatarColor || "#C8FF00",
+        avatar_color: safeColor,
         elo: safeElo,
         xp: safeXp,
         level: safeLevel,
@@ -304,8 +307,9 @@ export async function PUT(req: NextRequest) {
     );
 
     if (profileError) {
+      console.error(JSON.stringify({ event: "profile.save_failed", code: profileError.code }));
       return NextResponse.json(
-        { error: profileError.message },
+        { error: "Unable to save profile right now." },
         { status: 500 }
       );
     }
@@ -347,7 +351,7 @@ export async function PUT(req: NextRequest) {
         user_id: userId,
         name: safeName,
         friend_code: getFriendCode(userId),
-        avatar_color: p.avatarColor || "#C8FF00",
+        avatar_color: safeColor,
         avatar_url: safeAvatarUrl,
         title: titleObj?.label ?? "Arena Challenger",
         elo: safeElo,

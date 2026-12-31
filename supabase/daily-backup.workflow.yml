@@ -1,0 +1,49 @@
+name: Daily Supabase Backup
+
+on:
+  schedule:
+    - cron: "0 2 * * *" # Daily at 02:00 UTC (07:30 IST)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check backup secret
+        id: check
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "SUPABASE_DB_URL secret is not configured yet. Add it in GitHub repo Settings -> Secrets -> Actions to enable automated pg_dump backups."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install PostgreSQL client
+        if: steps.check.outputs.configured == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Dump public schema & data
+        if: steps.check.outputs.configured == 'true'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          STAMP=$(date -u +"%Y%m%dT%H%M%SZ")
+          pg_dump "$SUPABASE_DB_URL" --schema=public --no-owner --no-acl --clean --if-exists | gzip > "repclash-backup-${STAMP}.sql.gz"
+          echo "file=repclash-backup-${STAMP}.sql.gz" >> "$GITHUB_ENV"
+
+      - name: Upload private backup artifact (30-day retention)
+        if: steps.check.outputs.configured == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: supabase-daily-backup
+          path: ${{ env.file }}
+          retention-days: 30
+          if-no-files-found: error
