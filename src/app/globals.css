@@ -81,19 +81,11 @@ html[data-theme="light"] nav {
   border-color: rgba(15, 23, 42, 0.1) !important;
 }
 
-html[data-theme="light"] .bg-\[\#09090B\],
-html[data-theme="light"] .bg-\[\#09090B\]\/90,
-html[data-theme="light"] .bg-\[\#09090B\]\/95,
-html[data-theme="light"] .bg-\[\#09090B\]\/85,
-html[data-theme="light"] .bg-\[\#09090B\]\/80,
-html[data-theme="light"] .bg-\[\#09090B\]\/60 {
+html[data-theme="light"] [class*="bg-[#09090B]"] {
   background-color: #f4f5f7 !important;
 }
 
-html[data-theme="light"] .bg-\[\#111114\],
-html[data-theme="light"] .bg-\[\#111114\]\/95,
-html[data-theme="light"] .bg-\[\#111114\]\/90,
-html[data-theme="light"] .bg-\[\#111114\]\/60 {
+html[data-theme="light"] [class*="bg-[#111114]"] {
   background-color: #ffffff !important;
 }
 
@@ -122,12 +114,7 @@ html[data-theme="light"] .text-\[\#00D8FF\] {
   color: #0284c7 !important;
 }
 
-html[data-theme="light"] .border-white\/\[0\.08\],
-html[data-theme="light"] .border-white\/\[0\.06\],
-html[data-theme="light"] .border-white\/\[0\.1\],
-html[data-theme="light"] .border-white\/\[0\.12\],
-html[data-theme="light"] .border-white\/10,
-html[data-theme="light"] .border-white\/15 {
+html[data-theme="light"] [class*="border-white/"] {
   border-color: rgba(15, 23, 42, 0.14) !important;
 }
 
