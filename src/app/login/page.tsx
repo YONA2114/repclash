@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -13,6 +13,7 @@ import {
   Trophy,
   Zap,
 } from "lucide-react";
+import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { usePlayer } from "@/components/PlayerProvider";
 
 function GoogleIcon() {
@@ -42,11 +43,68 @@ function LoginInner() {
   const params = useSearchParams();
   const { authUser, signInWithGoogle, signOut, authLoading } = usePlayer();
   const [busy, setBusy] = useState(false);
+  const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [mfaError, setMfaError] = useState("");
   const [err, setErr] = useState(
     params.get("error") === "oauth_failed"
       ? "Google sign-in could not be completed. Confirm Google OAuth is enabled in Supabase Auth."
       : ""
   );
+
+  useEffect(() => {
+    if (!authUser || !isSupabaseConfigured()) {
+      return;
+    }
+    const supabase = createClient();
+    supabase.auth.mfa
+      .getAuthenticatorAssuranceLevel()
+      .then(async ({ data }) => {
+        if (data?.currentLevel === "aal1" && data?.nextLevel === "aal2") {
+          const { data: factorData } = await supabase.auth.mfa.listFactors();
+          const verified = factorData?.totp?.find((f) => f.status === "verified");
+          if (verified) setMfaFactorId(verified.id);
+        } else {
+          setMfaFactorId(null);
+        }
+      })
+      .catch(() => {});
+  }, [authUser]);
+
+  const handleMfaVerify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mfaFactorId) return;
+    const digits = mfaCode.replace(/\D/g, "");
+    if (digits.length !== 6) {
+      setMfaError("Enter the 6-digit code from your authenticator app.");
+      return;
+    }
+    setBusy(true);
+    setMfaError("");
+    try {
+      const supabase = createClient();
+      const { data: challenge, error: chErr } = await supabase.auth.mfa.challenge({
+        factorId: mfaFactorId,
+      });
+      if (chErr || !challenge) {
+        setMfaError(chErr?.message || "Failed to start 2FA verification.");
+        return;
+      }
+      const { error: verErr } = await supabase.auth.mfa.verify({
+        factorId: mfaFactorId,
+        challengeId: challenge.id,
+        code: digits,
+      });
+      if (verErr) {
+        setMfaError("Incorrect 6-digit code. Try again.");
+        return;
+      }
+      setMfaFactorId(null);
+      setMfaCode("");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const next = params.get("next") ?? "/";
 
@@ -121,6 +179,45 @@ function LoginInner() {
               <Loader2 className="h-7 w-7 animate-spin text-[#C8FF00]" />
               <p className="mt-3 text-xs font-mono">Checking session...</p>
             </div>
+          ) : authUser && mfaFactorId ? (
+            <form onSubmit={(e) => void handleMfaVerify(e)} className="space-y-4">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#00D8FF]/15 text-[#00D8FF]">
+                <ShieldCheck className="h-6 w-6" />
+              </div>
+              <div className="text-center">
+                <h2 className="font-display text-3xl font-extrabold uppercase text-white">
+                  2FA Verification
+                </h2>
+                <p className="mt-1 text-xs text-zinc-400">
+                  Enter the 6-digit code from your authenticator app to finish signing in.
+                </p>
+              </div>
+              {mfaError && (
+                <div role="alert" className="rounded-xl border border-[#FF5A36]/40 bg-[#FF5A36]/10 px-3.5 py-2 text-xs text-[#FF5A36]">
+                  {mfaError}
+                </div>
+              )}
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={mfaCode}
+                aria-invalid={Boolean(mfaError)}
+                onChange={(e) => {
+                  setMfaCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                  if (mfaError) setMfaError("");
+                }}
+                placeholder="123456"
+                className="w-full rounded-2xl border border-white/15 bg-[#09090B] py-3.5 text-center font-mono text-2xl tracking-[0.35em] text-white focus:border-[#C8FF00] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full rounded-2xl bg-[#C8FF00] py-3.5 text-sm font-extrabold uppercase tracking-wider text-[#09090B] hover:bg-[#d7ff42] disabled:opacity-60"
+              >
+                {busy ? "Verifying..." : "Verify & Continue"}
+              </button>
+            </form>
           ) : authUser ? (
             <div className="space-y-5 text-center">
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#C8FF00]/15 text-[#C8FF00]">
@@ -168,7 +265,7 @@ function LoginInner() {
               </div>
 
               {err && (
-                <div className="rounded-xl border border-[#FF5A36]/40 bg-[#FF5A36]/10 px-3.5 py-2.5 text-xs text-[#FF5A36]">
+                <div role="alert" aria-live="polite" className="rounded-xl border border-[#FF5A36]/40 bg-[#FF5A36]/10 px-3.5 py-2.5 text-xs text-[#FF5A36]">
                   {err}
                 </div>
               )}

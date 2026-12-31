@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   Cloud,
@@ -16,6 +17,11 @@ import { AVATAR_COLORS, getInitials, getNextRankInfo, getRankInfo } from "@/lib/
 import { usePlayer } from "@/components/PlayerProvider";
 import type { SensitivityLevel } from "@/types/game";
 
+const TwoFactorPanel = dynamic(
+  () => import("@/components/TwoFactorPanel").then((m) => m.TwoFactorPanel),
+  { ssr: false }
+);
+
 const SENSITIVITIES: { id: SensitivityLevel; label: string; desc: string }[] = [
   { id: "strict", label: "Strict", desc: "Competition depth (< 88° squat knee, full crunch)" },
   { id: "standard", label: "Standard", desc: "Balanced tracking for most webcams & rooms" },
@@ -30,6 +36,7 @@ export function ProfileModal() {
     totalPlayers,
     levelInfo,
     activeTitle,
+    flags,
     profileModalOpen,
     setProfileModalOpen,
     updateProfileBasics,
@@ -42,6 +49,7 @@ export function ProfileModal() {
   const [color, setColor] = useState(profile.avatarColor);
   const [sensitivity, setSensitivity] = useState<SensitivityLevel>(profile.sensitivity);
   const [sendingTest, setSendingTest] = useState(false);
+  const [nameError, setNameError] = useState("");
 
   useEffect(() => {
     if (profileModalOpen) {
@@ -49,8 +57,19 @@ export function ProfileModal() {
       setName(profile.name);
       setColor(profile.avatarColor);
       setSensitivity(profile.sensitivity);
+      setNameError("");
     }
   }, [profileModalOpen, profile.name, profile.avatarColor, profile.sensitivity]);
+
+  const validateName = (raw: string): string => {
+    const trimmed = raw.trim();
+    if (trimmed.length < 2) return "Callsign must be at least 2 characters.";
+    if (trimmed.length > 22) return "Callsign must be 22 characters or fewer.";
+    if (!/^[a-zA-Z0-9 _.-]+$/.test(trimmed)) {
+      return "Use only letters, numbers, spaces, dots, hyphens, or underscores.";
+    }
+    return "";
+  };
 
   if (!profileModalOpen) return null;
   const rank = getRankInfo(profile.elo);
@@ -271,19 +290,37 @@ export function ProfileModal() {
           </div>
         )}
 
+        {/* Two-Factor Authentication (Supabase TOTP MFA) */}
+        {authUser && flags.twoFactorAuth && <TwoFactorPanel />}
+
         <div className="mt-4 space-y-4">
           <div>
-            <label className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+            <label htmlFor="athlete-callsign-input" className="text-xs font-medium uppercase tracking-wider text-zinc-400">
               Athlete Callsign
             </label>
             <input
+              id="athlete-callsign-input"
               type="text"
               maxLength={22}
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              aria-invalid={Boolean(nameError)}
+              aria-describedby={nameError ? "callsign-error" : undefined}
+              onChange={(e) => {
+                setName(e.target.value);
+                if (nameError) setNameError(validateName(e.target.value));
+              }}
               placeholder="Enter handle"
-              className="mt-1.5 w-full rounded-xl border border-white/[0.1] bg-[#09090B] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-600 focus:border-[#C8FF00] focus:outline-none"
+              className={`mt-1.5 w-full rounded-xl border bg-[#09090B] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-600 focus:outline-none ${
+                nameError
+                  ? "border-[#FF5A36] focus:border-[#FF5A36]"
+                  : "border-white/[0.1] focus:border-[#C8FF00]"
+              }`}
             />
+            {nameError && (
+              <p id="callsign-error" role="alert" className="mt-1.5 text-[11px] font-medium text-[#FF5A36]">
+                {nameError}
+              </p>
+            )}
           </div>
 
           <div>
@@ -342,6 +379,11 @@ export function ProfileModal() {
           </button>
           <button
             onClick={() => {
+              const validation = validateName(name);
+              if (validation) {
+                setNameError(validation);
+                return;
+              }
               updateProfileBasics({ name, avatarColor: color, sensitivity });
               setProfileModalOpen(false);
             }}

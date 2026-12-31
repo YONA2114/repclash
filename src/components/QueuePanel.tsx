@@ -39,6 +39,7 @@ interface QueuePanelProps {
   busy: boolean;
   error: string;
   isSignedIn: boolean;
+  squadEnabled?: boolean;
   onFindMatch: () => void;
   onCancelQueue: () => void;
   onCreatePrivate: () => void;
@@ -60,6 +61,7 @@ export function QueuePanel({
   busy,
   error,
   isSignedIn,
+  squadEnabled = true,
   onFindMatch,
   onCancelQueue,
   onCreatePrivate,
@@ -68,6 +70,7 @@ export function QueuePanel({
   onBattleAiNow,
 }: QueuePanelProps) {
   const [joinCode, setJoinCode] = useState("");
+  const [joinCodeError, setJoinCodeError] = useState("");
   const [difficulty, setDifficulty] = useState<BotDifficulty>("athlete");
   const [copied, setCopied] = useState(false);
   const [friends, setFriends] = useState<FriendRecord[]>([]);
@@ -510,8 +513,8 @@ export function QueuePanel({
               Up To 4 Max
             </span>
           </div>
-          <div className="grid grid-cols-3 gap-2.5">
-            {[2, 3, 4].map((size) => {
+          <div className={`grid gap-2.5 ${squadEnabled ? "grid-cols-3" : "grid-cols-1"}`}>
+            {(squadEnabled ? [2, 3, 4] : [2]).map((size) => {
               const active = Math.max(2, Math.min(4, maxPlayers)) === size;
               return (
                 <button
@@ -639,7 +642,13 @@ export function QueuePanel({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (joinCode.trim().length >= 4) onJoinPrivate(joinCode.trim().toUpperCase());
+              const clean = joinCode.trim().toUpperCase();
+              if (!/^[A-Z0-9]{4,8}$/.test(clean)) {
+                setJoinCodeError("Enter a valid 4–6 character room code (letters & numbers).");
+                return;
+              }
+              setJoinCodeError("");
+              onJoinPrivate(clean);
             }}
             className="flex gap-2"
           >
@@ -647,19 +656,33 @@ export function QueuePanel({
               <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-500" />
               <input
                 value={joinCode}
-                onChange={(e) => setJoinCode(e.target.value.toUpperCase().slice(0, 6))}
+                aria-invalid={Boolean(joinCodeError)}
+                aria-describedby={joinCodeError ? "join-code-error" : undefined}
+                onChange={(e) => {
+                  setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6));
+                  if (joinCodeError) setJoinCodeError("");
+                }}
                 placeholder="ABC123"
-                className="w-full rounded-xl border border-white/[0.1] bg-[#09090B] pl-9 pr-3 py-2.5 font-mono text-sm uppercase tracking-[0.2em] text-white placeholder:text-zinc-600 focus:border-[#00D8FF] focus:outline-none"
+                className={`w-full rounded-xl border bg-[#09090B] pl-9 pr-3 py-2.5 font-mono text-sm uppercase tracking-[0.2em] text-white placeholder:text-zinc-600 focus:outline-none ${
+                  joinCodeError
+                    ? "border-[#FF5A36] focus:border-[#FF5A36]"
+                    : "border-white/[0.1] focus:border-[#00D8FF]"
+                }`}
               />
             </div>
             <button
               type="submit"
-              disabled={busy || joinCode.trim().length < 4}
+              disabled={busy}
               className="rounded-xl bg-[#00D8FF] px-4 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#09090B] hover:bg-[#3ee4ff] transition disabled:opacity-40"
             >
               Join
             </button>
           </form>
+          {joinCodeError && (
+            <p id="join-code-error" role="alert" className="text-[11px] font-medium text-[#FF5A36]">
+              {joinCodeError}
+            </p>
+          )}
         </div>
       </div>
     </div>

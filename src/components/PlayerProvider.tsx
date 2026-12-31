@@ -26,6 +26,7 @@ import {
   getWeekKey,
   STREAK_REWARDS,
 } from "@/lib/challenges";
+import { DEFAULT_FLAGS, type AppFlags } from "@/lib/flags";
 import { sfx } from "@/lib/sound";
 import {
   appendHistory,
@@ -109,6 +110,9 @@ interface PlayerContextValue {
   levelInfo: { level: number; currentLevelXp: number; nextLevelXp: number };
   activeTheme: SkeletonTheme;
   activeTitle: ArenaTitle;
+  flags: AppFlags;
+  themeMode: "dark" | "light";
+  toggleTheme: () => void;
   toasts: ToastItem[];
   profileModalOpen: boolean;
   setProfileModalOpen: (open: boolean) => void;
@@ -196,6 +200,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [globalRank, setGlobalRank] = useState<number | null>(null);
   const [totalPlayers, setTotalPlayers] = useState<number>(0);
   const [emailConfigured, setEmailConfigured] = useState<boolean>(false);
+  const [flags, setFlags] = useState<AppFlags>(DEFAULT_FLAGS);
+  const [themeMode, setThemeMode] = useState<"dark" | "light">("dark");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
 
@@ -204,13 +210,65 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     authUserRef.current = authUser;
   }, [authUser]);
 
+  const applyTheme = useCallback((next: "dark" | "light") => {
+    setThemeMode(next);
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-theme", next);
+      document.documentElement.classList.toggle("dark", next === "dark");
+    }
+    try {
+      localStorage.setItem("repclash_theme", next);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("repclash_theme");
+      if (saved === "light" || saved === "dark") {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        applyTheme(saved);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    let active = true;
+    fetch("/api/flags", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((data: { flags?: Partial<AppFlags> }) => {
+        if (!active || !data.flags) return;
+        setFlags({ ...DEFAULT_FLAGS, ...data.flags });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [applyTheme]);
+
   const pushToast = useCallback((toast: Omit<ToastItem, "id">) => {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const timeoutMs = toast.action ? 6500 : 4200;
     setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4200);
+    }, timeoutMs);
   }, []);
+
+  const toggleTheme = useCallback(() => {
+    const previous = themeMode;
+    const next: "dark" | "light" = previous === "dark" ? "light" : "dark";
+    applyTheme(next);
+    pushToast({
+      title: next === "light" ? "Light mode enabled" : "Dark mode enabled",
+      subtitle: "Theme preference saved on this device.",
+      tone: "cyan",
+      action: {
+        label: "Undo",
+        onClick: () => applyTheme(previous),
+      },
+    });
+  }, [applyTheme, pushToast, themeMode]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -372,6 +430,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const updateProfileBasics = useCallback(
     (patch: { name?: string; avatarColor?: string; sensitivity?: SensitivityLevel }) => {
+      const snapshot = {
+        name: profile.name,
+        avatarColor: profile.avatarColor,
+        sensitivity: profile.sensitivity,
+      };
       commit((prev) => ({
         ...prev,
         ...(patch.name !== undefined
@@ -380,9 +443,19 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         ...(patch.avatarColor ? { avatarColor: patch.avatarColor } : {}),
         ...(patch.sensitivity ? { sensitivity: patch.sensitivity } : {}),
       }));
-      pushToast({ title: "Profile updated", tone: "cyan" });
+      pushToast({
+        title: "Profile updated",
+        subtitle: "Changes synced to your fighter profile.",
+        tone: "cyan",
+        action: {
+          label: "Undo",
+          onClick: () => {
+            commit((prev) => ({ ...prev, ...snapshot }));
+          },
+        },
+      });
     },
-    [commit, pushToast]
+    [commit, profile.avatarColor, profile.name, profile.sensitivity, pushToast]
   );
 
   const updateEmailPrefs = useCallback(
@@ -768,8 +841,19 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       const theme = SKELETON_THEMES.find((t) => t.id === themeId);
       if (!theme) return { ok: false, reason: "Theme not found" };
       if (profile.unlockedThemeIds.includes(themeId)) {
+        const previousThemeId = profile.selectedThemeId;
         commit((prev) => ({ ...prev, selectedThemeId: themeId }));
-        pushToast({ title: `Equipped ${theme.name}`, tone: "cyan" });
+        pushToast({
+          title: `Equipped ${theme.name}`,
+          tone: "cyan",
+          action:
+            previousThemeId !== themeId
+              ? {
+                  label: "Undo",
+                  onClick: () => commit((prev) => ({ ...prev, selectedThemeId: previousThemeId })),
+                }
+              : undefined,
+        });
         return { ok: true };
       }
       if (profile.coins < theme.cost) {
@@ -785,7 +869,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       pushToast({ title: `Unlocked ${theme.name}`, subtitle: "Active in camera arena", tone: "volt" });
       return { ok: true };
     },
-    [commit, profile.coins, profile.soundEnabled, profile.unlockedThemeIds, pushToast]
+    [commit, profile.coins, profile.selectedThemeId, profile.soundEnabled, profile.unlockedThemeIds, pushToast]
   );
 
   const buyOrEquipTitle = useCallback(
@@ -793,8 +877,19 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       const title = ARENA_TITLES.find((t) => t.id === titleId);
       if (!title) return { ok: false, reason: "Title not found" };
       if (profile.unlockedTitleIds.includes(titleId)) {
+        const previousTitleId = profile.selectedTitleId;
         commit((prev) => ({ ...prev, selectedTitleId: titleId }));
-        pushToast({ title: `Title: ${title.label}`, tone: "cyan" });
+        pushToast({
+          title: `Title: ${title.label}`,
+          tone: "cyan",
+          action:
+            previousTitleId !== titleId
+              ? {
+                  label: "Undo",
+                  onClick: () => commit((prev) => ({ ...prev, selectedTitleId: previousTitleId })),
+                }
+              : undefined,
+        });
         return { ok: true };
       }
       if (profile.coins < title.cost) {
@@ -810,7 +905,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       pushToast({ title: `Unlocked Title: ${title.label}`, tone: "gold" });
       return { ok: true };
     },
-    [commit, profile.coins, profile.soundEnabled, profile.unlockedTitleIds, pushToast]
+    [commit, profile.coins, profile.selectedTitleId, profile.soundEnabled, profile.unlockedTitleIds, pushToast]
   );
 
   const levelInfo = useMemo(() => computeLevelFromXp(profile.xp), [profile.xp]);
@@ -839,6 +934,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       levelInfo,
       activeTheme,
       activeTitle,
+      flags,
+      themeMode,
+      toggleTheme,
       toasts,
       profileModalOpen,
       setProfileModalOpen,
@@ -869,6 +967,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       levelInfo,
       activeTheme,
       activeTitle,
+      flags,
+      themeMode,
+      toggleTheme,
       toasts,
       profileModalOpen,
       pushToast,

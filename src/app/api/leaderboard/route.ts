@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { getRankInfo } from "@/lib/catalog";
-import { createClient, isServerSupabaseConfigured } from "@/lib/supabase/server";
+import { createPublicClient, isServerSupabaseConfigured } from "@/lib/supabase/server";
 import type { LeaderboardEntry } from "@/types/game";
 
 /**
  * Global Leaderboard — powered strictly by real Google-authenticated players
  * stored in Supabase Postgres (`public.leaderboard_entries`).
- * No seeded bots, benchmarks, or anonymous guest spoofing.
+ * Uses a cookie-free Supavisor-pooled client so responses cache cleanly on Vercel's CDN.
  */
 export async function GET() {
   if (!isServerSupabaseConfigured()) {
@@ -14,7 +14,7 @@ export async function GET() {
   }
 
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     const { data, error } = await supabase
       .from("leaderboard_entries")
       .select(
@@ -49,10 +49,18 @@ export async function GET() {
       updatedAt: new Date(row.updated_at).getTime(),
     }));
 
-    return NextResponse.json({
-      entries,
-      totalPlayers: entries.length,
-    });
+    return NextResponse.json(
+      {
+        entries,
+        totalPlayers: entries.length,
+      },
+      {
+        headers: {
+          "Cache-Control": "public, max-age=15, s-maxage=30, stale-while-revalidate=120",
+          "CDN-Cache-Control": "public, s-maxage=30, stale-while-revalidate=120",
+        },
+      }
+    );
   } catch {
     return NextResponse.json({ entries: [], totalPlayers: 0 });
   }

@@ -75,12 +75,20 @@ export async function PATCH(req: NextRequest) {
   try {
     const body = (await req.json()) as {
       inviteId?: string;
-      action?: "accept" | "dismiss";
+      action?: "accept" | "dismiss" | "restore";
     };
-    if (!body.inviteId || (body.action !== "accept" && body.action !== "dismiss")) {
+    if (
+      !body.inviteId ||
+      (body.action !== "accept" && body.action !== "dismiss" && body.action !== "restore")
+    ) {
       return NextResponse.json({ error: "Invalid request" }, { status: 400 });
     }
-    const status = body.action === "accept" ? "accepted" : "dismissed";
+    const status =
+      body.action === "accept"
+        ? "accepted"
+        : body.action === "restore"
+          ? "pending"
+          : "dismissed";
     const { error } = await supabase
       .from("room_invites")
       .update({ status })

@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import {
   Clock,
@@ -14,11 +15,29 @@ import {
 } from "lucide-react";
 import { CATEGORIES, MODES } from "@/lib/catalog";
 import { sfx } from "@/lib/sound";
-import { MatchResultsModal } from "@/components/MatchResultsModal";
-import { OpponentArena } from "@/components/OpponentArena";
 import { usePlayer } from "@/components/PlayerProvider";
-import { PoseViewport } from "@/components/PoseViewport";
 import { QueuePanel } from "@/components/QueuePanel";
+
+// Code-split heavy battle engine, canvas mirror, and results modal out of the initial lobby bundle
+const PoseViewport = dynamic(
+  () => import("@/components/PoseViewport").then((m) => m.PoseViewport),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex aspect-[3/4] sm:aspect-[16/10] w-full items-center justify-center rounded-3xl border border-white/[0.1] bg-[#09090B]">
+        <Loader2 className="h-7 w-7 animate-spin text-[#C8FF00]" />
+      </div>
+    ),
+  }
+);
+const OpponentArena = dynamic(
+  () => import("@/components/OpponentArena").then((m) => m.OpponentArena),
+  { ssr: false }
+);
+const MatchResultsModal = dynamic(
+  () => import("@/components/MatchResultsModal").then((m) => m.MatchResultsModal),
+  { ssr: false }
+);
 import type {
   BattleModeId,
   BotDifficulty,
@@ -64,7 +83,7 @@ interface FinalResultState {
 
 function ArenaContent() {
   const params = useSearchParams();
-  const { profile, hydrated, authUser, activeTheme, activeTitle, recordMatchResult } =
+  const { profile, hydrated, authUser, activeTheme, activeTitle, flags, recordMatchResult } =
     usePlayer();
 
   const initialCat = (params.get("cat") as CategoryId) || "squats";
@@ -995,6 +1014,7 @@ function ArenaContent() {
           busy={busy}
           error={error}
           isSignedIn={Boolean(authUser)}
+          squadEnabled={flags.squadMatchmaking}
           onFindMatch={() => void handleFindMatch()}
           onCancelQueue={handleCancelQueue}
           onCreatePrivate={() => void handleCreatePrivate()}

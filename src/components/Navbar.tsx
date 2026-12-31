@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -9,6 +10,8 @@ import {
   Flame,
   Home,
   LogIn,
+  Moon,
+  Sun,
   Swords,
   Target,
   Trophy,
@@ -19,7 +22,12 @@ import {
 } from "lucide-react";
 import { getInitials } from "@/lib/catalog";
 import { usePlayer } from "@/components/PlayerProvider";
-import { ProfileModal } from "@/components/ProfileModal";
+
+// Lazy-load ProfileModal (and its 2FA panel) only when opened
+const ProfileModal = dynamic(
+  () => import("@/components/ProfileModal").then((m) => m.ProfileModal),
+  { ssr: false }
+);
 
 const NAV_ITEMS = [
   { href: "/", label: "Hub", icon: Home },
@@ -40,7 +48,11 @@ export function Navbar() {
     authLoading,
     cloudSyncing,
     levelInfo,
+    flags,
+    themeMode,
+    toggleTheme,
     toggleSound,
+    profileModalOpen,
     setProfileModalOpen,
   } = usePlayer();
 
@@ -99,6 +111,22 @@ export function Navbar() {
                 {hydrated ? profile.coins.toLocaleString() : "0"}
               </span>
             </div>
+
+            {flags.darkLightToggle && (
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label={themeMode === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+                title={themeMode === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.08] bg-[#111114] text-zinc-300 hover:border-white/20 hover:text-white transition"
+              >
+                {hydrated && themeMode === "light" ? (
+                  <Moon className="h-4 w-4 text-[#0284c7]" />
+                ) : (
+                  <Sun className="h-4 w-4 text-[#FACC15]" />
+                )}
+              </button>
+            )}
 
             <button
               onClick={toggleSound}
@@ -182,7 +210,7 @@ export function Navbar() {
         })}
       </nav>
 
-      <ProfileModal />
+      {profileModalOpen && <ProfileModal />}
     </>
   );
 }

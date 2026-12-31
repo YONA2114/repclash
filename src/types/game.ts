@@ -363,9 +363,15 @@ export interface LeaderboardEntry {
   isCurrentUser?: boolean;
 }
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface ToastItem {
   id: string;
   title: string;
   subtitle?: string;
   tone: "volt" | "cyan" | "coral" | "gold";
+  action?: ToastAction;
 }

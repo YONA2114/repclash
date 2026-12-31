@@ -41,6 +41,7 @@ export default function FriendsPage() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [formError, setFormError] = useState("");
 
   const loadFriends = useCallback(async (q = "") => {
     try {
@@ -127,13 +128,22 @@ export default function FriendsPage() {
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (searchQuery.trim().length < 2) return;
+    if (searchQuery.trim().length < 2) {
+      setFormError("Enter at least 2 characters (e.g. RC-XXXXXXXX or athlete name).");
+      return;
+    }
+    setFormError("");
     setBusyId("search");
     await loadFriends(searchQuery);
     setBusyId(null);
   };
 
   const sendRequest = async (payload: { targetUserId?: string; friendCodeOrName?: string }) => {
+    if (!payload.targetUserId && (payload.friendCodeOrName?.trim().length ?? 0) < 2) {
+      setFormError("Enter a valid Friend Code (RC-...) or at least 2 characters of a name.");
+      return;
+    }
+    setFormError("");
     setBusyId(payload.targetUserId ?? "quick");
     try {
       const res = await fetch("/api/friends", {
@@ -146,7 +156,9 @@ export default function FriendsPage() {
         pushToast({ title: data.message || "Friend request sent!", tone: "volt" });
         await loadFriends(searchQuery);
       } else {
-        pushToast({ title: data.error || "Unable to send request", tone: "coral" });
+        const msg = data.error || "Unable to send request";
+        setFormError(msg);
+        pushToast({ title: msg, tone: "coral" });
       }
     } finally {
       setBusyId(null);
@@ -189,12 +201,32 @@ export default function FriendsPage() {
   };
 
   const dismissInvite = async (inviteId: string) => {
+    const removed = invites.find((i) => i.id === inviteId);
     setInvites((prev) => prev.filter((i) => i.id !== inviteId));
     await fetch("/api/friends/invite", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ inviteId, action: "dismiss" }),
     }).catch(() => {});
+
+    if (removed) {
+      pushToast({
+        title: "Invite dismissed",
+        subtitle: `Room ${removed.roomCode} from ${removed.fromName}`,
+        tone: "cyan",
+        action: {
+          label: "Undo",
+          onClick: () => {
+            setInvites((prev) => (prev.some((i) => i.id === removed.id) ? prev : [removed, ...prev]));
+            void fetch("/api/friends/invite", {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ inviteId: removed.id, action: "restore" }),
+            }).catch(() => {});
+          },
+        },
+      });
+    }
   };
 
   if (!authLoading && !authUser) {
@@ -330,21 +362,30 @@ export default function FriendsPage() {
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
             <input
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              aria-invalid={Boolean(formError)}
+              aria-describedby={formError ? "friend-form-error" : undefined}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                if (formError) setFormError("");
+              }}
               placeholder="RC-39329765 or athlete name..."
-              className="w-full rounded-xl border border-white/[0.12] bg-[#09090B] pl-10 pr-4 py-3 text-sm text-white placeholder:text-zinc-600 focus:border-[#C8FF00] focus:outline-none"
+              className={`w-full rounded-xl border bg-[#09090B] pl-10 pr-4 py-3 text-sm text-white placeholder:text-zinc-600 focus:outline-none ${
+                formError
+                  ? "border-[#FF5A36] focus:border-[#FF5A36]"
+                  : "border-white/[0.12] focus:border-[#C8FF00]"
+              }`}
             />
           </div>
           <button
             type="submit"
-            disabled={busyId === "search" || searchQuery.trim().length < 2}
+            disabled={busyId === "search"}
             className="rounded-xl bg-[#00D8FF] px-5 py-3 text-xs font-extrabold uppercase tracking-wider text-[#09090B] hover:bg-[#3ee4ff] transition disabled:opacity-40"
           >
             Find
           </button>
           <button
             type="button"
-            disabled={busyId === "quick" || searchQuery.trim().length < 2}
+            disabled={busyId === "quick"}
             onClick={() => void sendRequest({ friendCodeOrName: searchQuery })}
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-5 py-3 text-xs font-extrabold uppercase tracking-wider text-[#09090B] hover:bg-[#d7ff42] transition disabled:opacity-40"
           >
@@ -352,6 +393,11 @@ export default function FriendsPage() {
             Quick Add
           </button>
         </form>
+        {formError && (
+          <p id="friend-form-error" role="alert" className="text-xs font-medium text-[#FF5A36]">
+            {formError}
+          </p>
+        )}
 
         {searchResults.length > 0 && (
           <div className="grid gap-2.5 pt-2 sm:grid-cols-2">

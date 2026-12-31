@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Barlow_Condensed, Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
+import { ErrorMonitor } from "@/components/ErrorMonitor";
 import { Navbar } from "@/components/Navbar";
 import { PlayerProvider } from "@/components/PlayerProvider";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
@@ -53,6 +54,8 @@ export const metadata: Metadata = {
   },
 };
 
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('repclash_theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);document.documentElement.classList.toggle('dark',t==='dark');}else{document.documentElement.setAttribute('data-theme','dark');}}catch(e){}})();`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -61,10 +64,16 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      data-theme="dark"
+      suppressHydrationWarning
       className={`${barlow.variable} ${inter.variable} ${jetbrains.variable} dark`}
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body className="min-h-[100dvh] bg-[#09090B] text-[#F5F5F7] font-sans antialiased">
         <PlayerProvider>
+          <ErrorMonitor />
           <Navbar />
           <main className="w-full min-w-0 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-12">
             {children}
